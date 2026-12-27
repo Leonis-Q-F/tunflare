@@ -230,6 +230,10 @@ export function Local({
   const [clear, confirm] = useState(false)
   const local = r.mode === 'manage_and_run'
   const running = ['running', 'starting', 'backing_off'].includes(r.status)
+  const remoteClients = new Set((data.connectors ?? []).map((c) => c.client_id).filter(Boolean)).size
+  const showDuplicateHint =
+    !r.allow_duplicate_connectors &&
+    (running ? remoteClients > 1 : data.active_connection_count > 0)
 
   async function save(body: object) {
     const result = await profileApi<{ runner: Runner }>(path, 'PUT', { mode: r.mode, ...body })
@@ -301,7 +305,7 @@ export function Local({
               <Process runner={r} />
 
               {data.connections_unknown && <Notice error>{data.connections_warning}</Notice>}
-              {data.active_connection_count > 0 && (
+              {showDuplicateHint && (
                 <Notice>远端已有活跃连接器；如需高可用多副本，请开启多副本选项。</Notice>
               )}
 
