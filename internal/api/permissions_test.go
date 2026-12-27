@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"cf-tunnel-panel/internal/crypto"
+	"tunflare/internal/crypto"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 func (p *panel) rotate(key string) M {

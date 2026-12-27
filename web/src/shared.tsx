@@ -59,8 +59,8 @@ export function Brand({ subtitle }: { subtitle?: string }) {
     <div className="flex items-center gap-2.5 select-none">
       <Logo className="size-8 shrink-0 drop-shadow-[0_4px_12px_rgba(99,91,255,0.38)]" />
       <div className="min-w-0">
-        <div className="truncate text-[15px] leading-tight font-bold tracking-[-0.025em] text-foreground">
-          CF Tunnel 面板
+        <div className="truncate text-[15.5px] leading-tight font-bold tracking-[-0.03em] text-foreground">
+          TunFlare
         </div>
         {subtitle && <div className="truncate text-[11px] text-muted-foreground">{subtitle}</div>}
       </div>

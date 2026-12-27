@@ -1,15 +1,15 @@
-# cf-tunnel-panel
+# TunFlare
 
-A self-hosted Docker panel for managing remotely configured Cloudflare Tunnels and optionally running local `cloudflared` connectors.
+A modern self-hosted Docker Web UI for **Cloudflare Tunnel** (`cloudflared`) — lossless ingress routing, inline DNS CNAME automation, diff rollback and optional local connectors.
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/Leonis-Q-F/cf-tunnel-panel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/cf-tunnel-panel/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/LICENSE)
-[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/go.mod)
-[![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/web/package.json)
-[![Docker: amd64 / arm64](https://img.shields.io/badge/Docker-amd64%20%2F%20arm64-2496ED)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/Makefile)
-[![cloudflared 2026.12.0](https://img.shields.io/badge/cloudflared-2026.12.0-F38020)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/Dockerfile)
+[![CI](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/tunflare/blob/main/LICENSE)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/tunflare/blob/main/go.mod)
+[![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/tunflare/blob/main/web/package.json)
+[![Docker: amd64 / arm64](https://img.shields.io/badge/Docker-amd64%20%2F%20arm64-2496ED)](https://github.com/Leonis-Q-F/tunflare/blob/main/Makefile)
+[![cloudflared 2026.12.0](https://img.shields.io/badge/cloudflared-2026.12.0-F38020)](https://github.com/Leonis-Q-F/tunflare/blob/main/Dockerfile)
 
 ## Overview and key features
 
@@ -70,14 +70,14 @@ Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an 
 ### Standalone Docker
 
 ```sh
-docker build -t cf-tunnel-panel:local .
-docker volume create cf-panel-data
-docker run -d --name cf-panel --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 -v cf-panel-data:/data cf-tunnel-panel:local
-docker exec cf-panel cat /data/setup.token
+docker build -t tunflare:local .
+docker volume create tunflare-data
+docker run -d --name tunflare --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v tunflare-data:/data tunflare:local
+docker exec tunflare cat /data/setup.token
 ```
 
-Complete the same browser setup. For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/cf-panel` and replace the volume mapping with `/srv/cf-panel:/data`.
+Complete the same browser setup. For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare` and replace the volume mapping with `/srv/tunflare:/data`.
 
 ## Reverse proxy configuration
 
@@ -149,8 +149,8 @@ umask 077
 docker compose stop
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-archive="$HOME/cf-panel-$(date +%Y%m%d-%H%M%S).tgz"
-docker run --rm -v "$volume:/data:ro" --entrypoint tar cf-tunnel-panel:local \
+archive="$HOME/tunflare-$(date +%Y%m%d-%H%M%S).tgz"
+docker run --rm -v "$volume:/data:ro" --entrypoint tar tunflare:local \
   -C /data -czf - . > "$archive"
 tar -tzf "$archive"
 ```
@@ -159,7 +159,7 @@ tar -tzf "$archive"
 
 ```sh
 docker compose up -d --build --wait
-docker compose exec panel cf-tunnel-panel -healthcheck
+docker compose exec panel tunflare -healthcheck
 ```
 
 **Restore.** Stop the existing panel. Use a new Compose project name with an empty volume and the matching source version. Keep this project name for subsequent Compose commands. Set `archive` to the backup path and restore any external key before startup. Verify login, credentials and configuration before retiring the old volume.
@@ -167,14 +167,14 @@ docker compose exec panel cf-tunnel-panel -healthcheck
 ```sh
 set -e
 test -s "$archive"
-export COMPOSE_PROJECT_NAME="cf-restore-$(date +%s)"
+export COMPOSE_PROJECT_NAME="tunflare-restore-$(date +%s)"
 docker compose create --build panel
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-docker run --rm -i -v "$volume:/data" --entrypoint tar cf-tunnel-panel:local \
+docker run --rm -i -v "$volume:/data" --entrypoint tar tunflare:local \
   -C /data -xzf - < "$archive"
 docker compose up -d --wait
-docker compose exec panel cf-tunnel-panel -healthcheck
+docker compose exec panel tunflare -healthcheck
 ```
 
 ## Environment variables
@@ -206,12 +206,12 @@ make lint
 make test
 make build
 go test -tags embedweb ./...
-PANEL_DATA_DIR="$PWD/data" PANEL_LISTEN_ADDR=127.0.0.1:18080 ./bin/cf-tunnel-panel
+PANEL_DATA_DIR="$PWD/data" PANEL_LISTEN_ADDR=127.0.0.1:18080 ./bin/tunflare
 ```
 
 - `make lint` checks Go formatting, vet, golangci-lint, ESLint and TypeScript. `make test` runs `go test -race -count=1 ./...`. Integration tests use temporary SQLite databases, a local `fakecloudflare` HTTP service, live origin listeners and child processes without mocks.
-- `make build-web` generates `web/dist`. `make build` runs it and builds `bin/cf-tunnel-panel` with `CGO_ENABLED=0` and `-tags embedweb`. The default Go build serves a placeholder page.
-- `make docker-build` loads a native image. `make docker-build-multiarch` exports both Linux architectures to `dist/cf-tunnel-panel.oci.tar` using a Buildx builder with OCI export. Override `IMAGE`, `PLATFORMS` or `OCI_ARCHIVE` as needed.
+- `make build-web` generates `web/dist`. `make build` runs it and builds `bin/tunflare` with `CGO_ENABLED=0` and `-tags embedweb`. The default Go build serves a placeholder page.
+- `make docker-build` loads a native image. `make docker-build-multiarch` exports both Linux architectures to `dist/tunflare.oci.tar` using a Buildx builder with OCI export. Override `IMAGE`, `PLATFORMS` or `OCI_ARCHIVE` as needed.
 
 ### Browser tests
 

@@ -16,12 +16,12 @@ formatters:
     - gofumpt
   settings:
     gofumpt:
-      module-path: cf-tunnel-panel
+      module-path: tunflare
     golines:
       max-len: 120
     goimports:
       local-prefixes:
-        - cf-tunnel-panel
+        - tunflare
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

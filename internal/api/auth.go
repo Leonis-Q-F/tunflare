@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"cf-tunnel-panel/internal/crypto"
+	"tunflare/internal/crypto"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 const cookieName = "cf_panel_session"

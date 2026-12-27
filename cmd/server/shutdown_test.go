@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"cf-tunnel-panel/internal/testutil/fakecloudflare"
+	"tunflare/internal/testutil/fakecloudflare"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 func TestShutdownWithSSE(t *testing.T) {

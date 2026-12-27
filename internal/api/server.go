@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"cf-tunnel-panel/internal/config"
-	"cf-tunnel-panel/internal/crypto"
-	"cf-tunnel-panel/internal/runner"
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/config"
+	"tunflare/internal/crypto"
+	"tunflare/internal/runner"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 type (

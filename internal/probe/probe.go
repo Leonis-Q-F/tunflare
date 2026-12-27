@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"cf-tunnel-panel/internal/config"
+	"tunflare/internal/config"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 func Run(ctx context.Context, c config.Config, rule cf.M) cf.M {

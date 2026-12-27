@@ -6,7 +6,7 @@ Security fixes target the current `main` branch. Rebuild from the latest fixed c
 
 ## Private reporting
 
-[Report a vulnerability privately through GitHub Security Advisories](https://github.com/Leonis-Q-F/cf-tunnel-panel/security/advisories/new). Keep exploit details out of public issues and pull requests.
+[Report a vulnerability privately through GitHub Security Advisories](https://github.com/Leonis-Q-F/tunflare/security/advisories/new). Keep exploit details out of public issues and pull requests.
 
 Include the affected commit, deployment method, prerequisites, expected and observed behavior, impact and steps to reproduce with synthetic data. Test only in an isolated environment you control. The scope includes the panel, its container, authentication, credential storage, API requests, origin probes and connector management. Report upstream vulnerabilities directly to the affected project.
 

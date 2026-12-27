@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"cf-tunnel-panel/internal/probe"
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/probe"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 const connectionTimeout = 7 * time.Second

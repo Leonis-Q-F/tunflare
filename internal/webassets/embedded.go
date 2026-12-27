@@ -5,7 +5,7 @@ package webassets
 import (
 	"io/fs"
 
-	"cf-tunnel-panel/web"
+	"tunflare/web"
 )
 
 var FS = frontend()

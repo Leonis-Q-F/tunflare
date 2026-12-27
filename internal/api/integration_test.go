@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"cf-tunnel-panel/internal/api"
-	"cf-tunnel-panel/internal/config"
-	"cf-tunnel-panel/internal/testutil/fakecloudflare"
-	"cf-tunnel-panel/internal/webassets"
+	"tunflare/internal/api"
+	"tunflare/internal/config"
+	"tunflare/internal/testutil/fakecloudflare"
+	"tunflare/internal/webassets"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 type M = cf.M

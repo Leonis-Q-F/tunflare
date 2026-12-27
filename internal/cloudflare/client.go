@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"cf-tunnel-panel/internal/crypto"
+	"tunflare/internal/crypto"
 )
 
 type (

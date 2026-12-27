@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"cf-tunnel-panel/internal/runner"
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/runner"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 func view(p store.Profile) M {

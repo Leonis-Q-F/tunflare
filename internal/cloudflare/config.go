@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"cf-tunnel-panel/internal/crypto"
+	"tunflare/internal/crypto"
 )
 
 func Decode(b []byte) (any, error) {

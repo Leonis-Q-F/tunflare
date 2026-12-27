@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 type (

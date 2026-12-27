@@ -51,7 +51,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -tags embedweb ./...
-      - run: CGO_ENABLED=0 go build -tags embedweb -o /tmp/cf-tunnel-panel ./cmd/server
+      - run: CGO_ENABLED=0 go build -tags embedweb -o /tmp/tunflare ./cmd/server
 
   docker:
     runs-on: ubuntu-latest

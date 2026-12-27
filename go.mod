@@ -1,4 +1,4 @@
-module cf-tunnel-panel
+module tunflare
 
 go 1.27.0
 

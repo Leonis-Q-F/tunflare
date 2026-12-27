@@ -1,6 +1,6 @@
-IMAGE ?= cf-tunnel-panel:local
+IMAGE ?= tunflare:local
 PLATFORMS ?= linux/amd64,linux/arm64
-OCI_ARCHIVE ?= dist/cf-tunnel-panel.oci.tar
+OCI_ARCHIVE ?= dist/tunflare.oci.tar
 
 .PHONY: lint test build-web build docker-build docker-build-multiarch
 
@@ -18,7 +18,7 @@ build-web:
 
 build: build-web
 	mkdir -p bin
-	CGO_ENABLED=0 go build -tags embedweb -trimpath -ldflags="-s -w" -o bin/cf-tunnel-panel ./cmd/server
+	CGO_ENABLED=0 go build -tags embedweb -trimpath -ldflags="-s -w" -o bin/tunflare ./cmd/server
 
 docker-build:
 	docker buildx build --load -t $(IMAGE) .

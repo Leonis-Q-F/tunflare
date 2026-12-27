@@ -1,15 +1,15 @@
-# cf-tunnel-panel
+# TunFlare
 
-自托管 Docker 面板，用于管理 Cloudflare 远程托管隧道，可按需在本机运行 `cloudflared` 连接器。
+现代自托管 **Cloudflare Tunnel**（`cloudflared`）Docker 管理面板，支持无损域名路由编辑、内联 DNS 自动配置、差异预览回滚与可选本机连接器运行。
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-[![CI](https://github.com/Leonis-Q-F/cf-tunnel-panel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/cf-tunnel-panel/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/LICENSE)
-[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/go.mod)
-[![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/web/package.json)
-[![Docker: amd64 / arm64](https://img.shields.io/badge/Docker-amd64%20%2F%20arm64-2496ED)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/Makefile)
-[![cloudflared 2026.12.0](https://img.shields.io/badge/cloudflared-2026.12.0-F38020)](https://github.com/Leonis-Q-F/cf-tunnel-panel/blob/main/Dockerfile)
+[![CI](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/tunflare/blob/main/LICENSE)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/tunflare/blob/main/go.mod)
+[![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/tunflare/blob/main/web/package.json)
+[![Docker: amd64 / arm64](https://img.shields.io/badge/Docker-amd64%20%2F%20arm64-2496ED)](https://github.com/Leonis-Q-F/tunflare/blob/main/Makefile)
+[![cloudflared 2026.12.0](https://img.shields.io/badge/cloudflared-2026.12.0-F38020)](https://github.com/Leonis-Q-F/tunflare/blob/main/Dockerfile)
 
 ## 概览与主要功能
 
@@ -70,14 +70,14 @@ docker compose exec panel cat /data/setup.token
 ### 单独使用 Docker
 
 ```sh
-docker build -t cf-tunnel-panel:local .
-docker volume create cf-panel-data
-docker run -d --name cf-panel --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 -v cf-panel-data:/data cf-tunnel-panel:local
-docker exec cf-panel cat /data/setup.token
+docker build -t tunflare:local .
+docker volume create tunflare-data
+docker run -d --name tunflare --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v tunflare-data:/data tunflare:local
+docker exec tunflare cat /data/setup.token
 ```
 
-按上述步骤在浏览器中初始化。若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/cf-panel`，将卷映射替换为 `/srv/cf-panel:/data`。
+按上述步骤在浏览器中初始化。若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare`，将卷映射替换为 `/srv/tunflare:/data`。
 
 ## 反向代理配置
 
@@ -149,8 +149,8 @@ umask 077
 docker compose stop
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-archive="$HOME/cf-panel-$(date +%Y%m%d-%H%M%S).tgz"
-docker run --rm -v "$volume:/data:ro" --entrypoint tar cf-tunnel-panel:local \
+archive="$HOME/tunflare-$(date +%Y%m%d-%H%M%S).tgz"
+docker run --rm -v "$volume:/data:ro" --entrypoint tar tunflare:local \
   -C /data -czf - . > "$archive"
 tar -tzf "$archive"
 ```
@@ -159,7 +159,7 @@ tar -tzf "$archive"
 
 ```sh
 docker compose up -d --build --wait
-docker compose exec panel cf-tunnel-panel -healthcheck
+docker compose exec panel tunflare -healthcheck
 ```
 
 **恢复**。停止现有面板，使用新的 Compose 项目名、空卷和匹配的源码版本。后续 Compose 命令沿用此项目名。将 `archive` 设为备份路径，启动前恢复外部主密钥（如有）。登录并确认凭据和配置可用后再处理旧卷。
@@ -167,14 +167,14 @@ docker compose exec panel cf-tunnel-panel -healthcheck
 ```sh
 set -e
 test -s "$archive"
-export COMPOSE_PROJECT_NAME="cf-restore-$(date +%s)"
+export COMPOSE_PROJECT_NAME="tunflare-restore-$(date +%s)"
 docker compose create --build panel
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-docker run --rm -i -v "$volume:/data" --entrypoint tar cf-tunnel-panel:local \
+docker run --rm -i -v "$volume:/data" --entrypoint tar tunflare:local \
   -C /data -xzf - < "$archive"
 docker compose up -d --wait
-docker compose exec panel cf-tunnel-panel -healthcheck
+docker compose exec panel tunflare -healthcheck
 ```
 
 ## 环境变量
@@ -206,12 +206,12 @@ make lint
 make test
 make build
 go test -tags embedweb ./...
-PANEL_DATA_DIR="$PWD/data" PANEL_LISTEN_ADDR=127.0.0.1:18080 ./bin/cf-tunnel-panel
+PANEL_DATA_DIR="$PWD/data" PANEL_LISTEN_ADDR=127.0.0.1:18080 ./bin/tunflare
 ```
 
 - `make lint` 检查 Go 格式并运行 go vet、golangci-lint、ESLint 和 TypeScript 检查。`make test` 执行 `go test -race -count=1 ./...`。集成测试使用临时 SQLite 数据库、本地 `fakecloudflare` HTTP 服务、实际监听的源站和子进程，不使用 Mock。
-- `make build-web` 生成 `web/dist`。`make build` 先构建前端，再以 `CGO_ENABLED=0` 和 `-tags embedweb` 编译 `bin/cf-tunnel-panel`。默认 Go 构建提供占位首页。
-- `make docker-build` 将当前架构镜像载入本机。`make docker-build-multiarch` 使用支持 OCI 导出的 Buildx 构建器，将两种 Linux 架构导出到 `dist/cf-tunnel-panel.oci.tar`。可按需覆盖 `IMAGE`、`PLATFORMS` 和 `OCI_ARCHIVE`。
+- `make build-web` 生成 `web/dist`。`make build` 先构建前端，再以 `CGO_ENABLED=0` 和 `-tags embedweb` 编译 `bin/tunflare`。默认 Go 构建提供占位首页。
+- `make docker-build` 将当前架构镜像载入本机。`make docker-build-multiarch` 使用支持 OCI 导出的 Buildx 构建器，将两种 Linux 架构导出到 `dist/tunflare.oci.tar`。可按需覆盖 `IMAGE`、`PLATFORMS` 和 `OCI_ARCHIVE`。
 
 ### 浏览器测试
 

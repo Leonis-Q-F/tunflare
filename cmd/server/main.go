@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"cf-tunnel-panel/internal/api"
-	"cf-tunnel-panel/internal/config"
-	"cf-tunnel-panel/internal/webassets"
+	"tunflare/internal/api"
+	"tunflare/internal/config"
+	"tunflare/internal/webassets"
 )
 
 func main() {

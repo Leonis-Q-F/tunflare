@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"cf-tunnel-panel/internal/config"
-	"cf-tunnel-panel/internal/crypto"
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/config"
+	"tunflare/internal/crypto"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 type settings struct {

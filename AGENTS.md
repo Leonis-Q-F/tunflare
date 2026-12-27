@@ -1,4 +1,4 @@
-# AGENTS.md — Cloudflare Tunnel Docker 管理面板
+# AGENTS.md — TunFlare（Cloudflare Tunnel Docker 管理面板）
 
 本项目为独立自托管 Docker 管理面板，用于管理 Cloudflare Zero Trust 远程托管隧道（`cfd_tunnel`），并按需在本机运行一个或多个 `cloudflared` 连接器。
 

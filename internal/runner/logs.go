@@ -5,10 +5,10 @@ import (
 	"strings"
 	"sync"
 
-	"cf-tunnel-panel/internal/crypto"
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/crypto"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 type Event struct {

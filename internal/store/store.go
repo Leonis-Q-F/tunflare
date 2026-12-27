@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
-	"cf-tunnel-panel/internal/crypto"
+	cf "tunflare/internal/cloudflare"
+	"tunflare/internal/crypto"
 
 	_ "modernc.org/sqlite"
 )

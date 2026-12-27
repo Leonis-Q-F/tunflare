@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"cf-tunnel-panel/internal/testutil/fakecloudflare"
+	"tunflare/internal/testutil/fakecloudflare"
 )
 
 func main() {

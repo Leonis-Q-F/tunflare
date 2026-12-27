@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"cf-tunnel-panel/internal/store"
+	"tunflare/internal/store"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
+	cf "tunflare/internal/cloudflare"
 )
 
 func (s *Server) state(k cf.Key, c cf.Config, client *cf.Client) (M, error) {

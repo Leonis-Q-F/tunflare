@@ -1,7 +1,7 @@
 services:
   panel:
     build: .
-    image: cf-tunnel-panel:local
+    image: tunflare:local
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"

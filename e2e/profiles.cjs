@@ -95,7 +95,7 @@ test('凭据、权限验证与隧道工作区', async (t) => {
   await page.locator('[name=password]').fill('isolated-qa-only')
   await button(page, '登录').click()
   await text(main, '未配置').waitFor()
-  assert.match(await page.title(), /Tunnel Panel/)
+  assert.match(await page.title(), /TunFlare/)
   const info = await context.request.get('/api/v1/system/info')
   assert.equal((await info.json()).cloudflare_api_base_url, 'http://fake:8787/client/v4')
   await text(sidebar, '尚未启用 Cloudflare 凭据。').waitFor()

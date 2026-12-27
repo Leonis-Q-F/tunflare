@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"cf-tunnel-panel/internal/api"
-	"cf-tunnel-panel/internal/config"
+	"tunflare/internal/api"
+	"tunflare/internal/config"
 )
 
 func TestFrontendFallback(t *testing.T) {

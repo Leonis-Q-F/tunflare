@@ -31,13 +31,13 @@ go test -tags embedweb ./...
 make docker-build-multiarch OCI_ARCHIVE="$work/panel.oci.tar"
 tar -xOf "$work/panel.oci.tar" index.json | jq .
 for arch in amd64 arm64; do
-  tag="cf-tunnel-panel:$run-$arch"
+  tag="tunflare:$run-$arch"
   docker buildx build --platform "linux/$arch" --load -t "$tag" .
   id=$(docker run --rm -d --platform "linux/$arch" -e PANEL_LISTEN_ADDR=:19080 "$tag")
   docker exec "$id" id
-  docker exec "$id" cf-tunnel-panel -healthcheck
+  docker exec "$id" tunflare -healthcheck
   docker exec "$id" cloudflared --version
-  for bin in cf-tunnel-panel cloudflared; do
+  for bin in tunflare cloudflared; do
     docker cp "$id:/usr/local/bin/$bin" "$work/$bin-$arch"
     file "$work/$bin-$arch"
   done
@@ -57,7 +57,7 @@ case "$(docker info -f '{{.Architecture}}')" in
   amd64|x86_64) native=amd64 ;;
   *) exit 1 ;;
 esac
-img="cf-tunnel-panel:$run-$native"
+img="tunflare:$run-$native"
 panel="$run-panel"
 fake="$run-fake"
 api=http://127.0.0.1:18787/client/v4
@@ -86,7 +86,7 @@ curl -fsS --retry 8 --retry-all-errors "$base/healthz"
 curl -fsS http://127.0.0.1:18787/healthz
 docker exec "$panel" id
 docker exec "$panel" stat -c '%u:%g %a %n' /data /data/master.key /data/setup.token
-docker exec "$panel" cf-tunnel-panel -healthcheck
+docker exec "$panel" tunflare -healthcheck
 docker top "$panel"
 docker exec -d "$panel" nc -lk -p 8081 -e /tmp/origin
 docker exec "$panel" wget -qO- http://127.0.0.1:8081
@@ -157,7 +157,7 @@ console.log(result.status, await result.json())
 ```bash
 docker restart "$panel"
 curl -fsS --retry 8 --retry-all-errors "$base/healthz"
-docker exec "$panel" cf-tunnel-panel -healthcheck
+docker exec "$panel" tunflare -healthcheck
 docker exec "$panel" test ! -e /data/setup.token
 docker top "$panel"
 ```
@@ -174,7 +174,7 @@ docker top "$panel"
 docker stop "$panel" "$fake"
 docker volume rm "$run"
 docker network rm "$run"
-docker image rm "cf-tunnel-panel:$run-amd64" "cf-tunnel-panel:$run-arm64"
+docker image rm "tunflare:$run-amd64" "tunflare:$run-arm64"
 find "$work" -maxdepth 1 -type f -delete
 rmdir "$work"
 ```

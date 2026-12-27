@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	cf "cf-tunnel-panel/internal/cloudflare"
-	"cf-tunnel-panel/internal/store"
+	cf "tunflare/internal/cloudflare"
+	"tunflare/internal/store"
 )
 
 type cacheEntry struct {
