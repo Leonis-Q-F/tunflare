@@ -24,6 +24,7 @@ import {
   Plus,
   Search,
   Settings as SettingsIcon,
+  ShieldAlert,
   Sun,
   UserRound,
 } from 'lucide-react'
@@ -280,6 +281,7 @@ function App() {
           {status.authenticated ? (
             <Workspace
               username={status.username}
+              defaultPassword={!!status.default_password}
               dark={dark}
               themeButton={themeButton}
               onToggleTheme={toggleTheme}
@@ -301,11 +303,13 @@ function App() {
 
 function Workspace({
   username,
+  defaultPassword,
   dark,
   themeButton,
   onToggleTheme,
 }: {
   username: string
+  defaultPassword: boolean
   dark: boolean
   themeButton: ReactNode
   onToggleTheme: () => void
@@ -577,6 +581,24 @@ function Workspace({
 
         <main className="mx-auto w-full max-w-[1160px] min-w-0 px-4 pt-6 pb-14 sm:px-7 lg:px-10">
           <div className="flex flex-col gap-3">
+            {defaultPassword && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-4 py-3 text-[13px] text-amber-950 dark:text-amber-200"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>当前仍在使用默认管理员密码，请尽快修改密码以确保面板安全。</span>
+                </div>
+                <Btn
+                  size="sm"
+                  onClick={() => nav('/settings?tab=security')}
+                  className="border-amber-500/40 bg-amber-500/15 text-amber-950 hover:bg-amber-500/25 dark:text-amber-100"
+                >
+                  立即修改密码
+                </Btn>
+              </div>
+            )}
             <Failure error={zones.error} retry={zones.refetch} />
             <Notice>
               {[accounts.data?.warning, zones.data?.warning].filter(Boolean).join(' ')}

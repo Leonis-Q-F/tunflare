@@ -54,7 +54,7 @@ Go `net/http` serves the Vite build, `/api/v1` and `/healthz`. Pure-Go SQLite us
 
 ## Quick start
 
-Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry (`ghcr.io/leonis-q-f/tunflare:latest`). No source clone or local build is required. Both methods below publish only on the host loopback interface (`127.0.0.1:8080`).
+Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry (`ghcr.io/leonis-q-f/tunflare:latest`). No source clone or local build is required. Both methods below publish port `8080` so NAS devices and remote servers are reachable directly over the network.
 
 ### Option 1: Docker Compose (Recommended)
 
@@ -66,9 +66,10 @@ services:
     image: ghcr.io/leonis-q-f/tunflare:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     environment:
       PANEL_TRUST_PROXY: "false"
+      PANEL_REQUIRE_SETUP_TOKEN: "false"
       PANEL_ADMIN_USER: ${PANEL_ADMIN_USER:-}
       PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}
       PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:-}
@@ -79,43 +80,42 @@ volumes:
   panel-data:
 ```
 
-Alternatively, download the full [docker-compose.yml](docker-compose.yml) from the repository:
+Alternatively, download the full [docker-compose.yml](docker-compose.yml) and start it:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
-```
-
-Start the stack and read the one-time bootstrap token:
-
-```sh
 docker compose up -d
-docker compose exec panel cat /data/setup.token
 ```
 
-**Unattended bootstrap.** Before the first start, create a `.env` file alongside `docker-compose.yml` (run `chmod 600 .env`) or set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD` in `environment`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
+To store data inside the deployment directory instead of a named volume, replace the volume entry with `- ./data:/data` (on Linux hosts, grant read/write access to UID/GID `1000:1000` first).
 
 ### Option 2: Single `docker run` command
 
 ```sh
 docker volume create tunflare-data
 docker run -d --name tunflare --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
+  -p 8080:8080 \
   -v tunflare-data:/data \
   ghcr.io/leonis-q-f/tunflare:latest
-docker exec tunflare cat /data/setup.token
 ```
 
 For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare` and replace the volume mapping with `-v /srv/tunflare:/data`.
 
 ### First-time setup
 
-Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **设置 → API 凭据**, activate it and select **验证权限**.
+Open `http://<host-ip>:8080` (or [http://127.0.0.1:8080](http://127.0.0.1:8080) locally) and sign in with the default administrator username `admin` and password `admin`.
+
+After signing in, a top banner prompts you to change the default password. Select **立即修改密码** (or open **设置 → 安全与系统**) to set a new password of at least eight bytes. Then add a Cloudflare API Token under **设置 → API 凭据**, activate it and select **验证权限**.
+
+**Optional hardened bootstrap for public servers**:
+- **Preset initial credentials**: Before the first start, set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD` in `.env` (mode `0600`) or `environment` to skip the default `admin` password. Remove both values and recreate the container after bootstrap.
+- **One-time setup token file**: Set `PANEL_REQUIRE_SETUP_TOKEN=true` to generate `/data/setup.token` (mode `0600`, never printed to logs). Read it via `docker compose exec panel cat /data/setup.token` to create the administrator from the setup screen.
 
 To build from source locally instead of pulling the pre-built image, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` from a cloned checkout.
 
 ## Reverse proxy configuration
 
-Use a trusted HTTPS reverse proxy on the same host. Restrict direct access to the panel, set `PANEL_TRUST_PROXY: "true"` under `services.panel.environment` in [docker-compose.yml](docker-compose.yml) and run `docker compose up -d`. Preserve the original Host, overwrite forwarding headers and disable response buffering for SSE.
+When placing a trusted HTTPS reverse proxy on the same host, tighten the port mapping in [docker-compose.yml](docker-compose.yml) to `"127.0.0.1:8080:8080"`, set `PANEL_TRUST_PROXY: "true"` under `services.panel.environment`, and run `docker compose up -d`. Preserve the original Host, overwrite forwarding headers and disable response buffering for SSE.
 
 ### Nginx
 
@@ -164,7 +164,7 @@ A **Tunnel Token** runs `cloudflared` for one tunnel. Enter it under **本机连
 
 ## Security model
 
-- Passwords use Argon2id. The server writes `setup.token` with mode `0600` and logs only the file path. It never prints the token to stdout or logs.
+- Passwords use Argon2id. By default, first boot initializes `admin` / `admin` and displays a post-login warning banner until the password is changed (unauthenticated responses do not disclose default-password status). When `PANEL_REQUIRE_SETUP_TOKEN=true` is enabled, the server writes `setup.token` with mode `0600` and never prints the token to stdout or logs.
 - Sessions use an `HttpOnly`, `SameSite=Lax` cookie with `Secure` over HTTPS. Login is limited to eight attempts per IP per minute.
 - State-changing requests require `X-CF-Panel-Request: 1`. When present, `Origin` must match the request scheme and host.
 - AES-256-GCM protects stored tokens, configuration snapshots and backups. Redaction includes the current request's API token. Connector logs are filtered before streaming.
@@ -226,6 +226,7 @@ docker compose exec panel tunflare -healthcheck
 | `PANEL_MASTER_KEY` | Empty | 32 raw bytes, standard Base64 of 32 bytes or 64 hex digits. Empty uses `master.key` (mode `0600`). |
 | `PANEL_ADMIN_USER` | Empty | Initial username. Set together with the password. |
 | `PANEL_ADMIN_PASSWORD` | Empty | Initial password. Applies only before an administrator exists. |
+| `PANEL_REQUIRE_SETUP_TOKEN` | `false` | When `true`, disables default `admin` bootstrap and requires `/data/setup.token` |
 | `PANEL_TRUST_PROXY` | `false` | Trust `X-Forwarded-Proto` and `X-Forwarded-For` from the proxy |
 | `PANEL_SESSION_TTL` | `24h` | Session lifetime, positive Go duration |
 | `PANEL_LOG_RING_SIZE` | `500` | In-memory log lines per tunnel, 1–100000 |

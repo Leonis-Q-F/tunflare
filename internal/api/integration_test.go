@@ -78,6 +78,8 @@ func newPanel(t *testing.T, bootstrap bool) *panel {
 	if bootstrap {
 		c.AdminUser = "admin"
 		c.AdminPassword = "strong-password"
+	} else {
+		c.RequireSetupToken = true
 	}
 	server, e := api.NewServer(c, webassets.FS)
 	check(t, e)
@@ -195,6 +197,65 @@ func TestSetupAndSession(t *testing.T) {
 		p.call("POST", "/auth/login", data, 401)
 	}
 	equal(t, code(p.call("POST", "/auth/login", data, 429)), "RATE_LIMITED")
+}
+
+func TestDefaultAdminBootstrap(t *testing.T) {
+	service := fakecloudflare.New()
+	fake := httptest.NewServer(service)
+	defer fake.Close()
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:              dir,
+		CACertDir:            dir,
+		CloudflaredBinary:    filepath.Join(dir, "cloudflared"),
+		CloudflareAPIBaseURL: fake.URL + "/client/v4",
+		SessionTTL:           time.Hour,
+		ProbeTimeout:         2 * time.Second,
+		LogRingSize:          8,
+		AllowLoopbackProbe:   true,
+	}
+	srv, e := api.NewServer(cfg, webassets.FS)
+	check(t, e)
+	web := httptest.NewServer(srv)
+	closePanel := sync.OnceFunc(func() { web.Close(); check(t, srv.Close()) })
+	t.Cleanup(closePanel)
+	jar, e := cookiejar.New(nil)
+	check(t, e)
+	p := &panel{
+		service: service,
+		t:       t,
+		close:   closePanel,
+		c:       cfg,
+		url:     web.URL,
+		base:    web.URL + "/api/v1",
+		client:  &http.Client{Jar: jar, Timeout: 8 * time.Second},
+	}
+
+	if _, e = os.Stat(filepath.Join(dir, "setup.token")); !os.IsNotExist(e) {
+		t.Fatal("默认启动不应生成 setup.token")
+	}
+	anon := p.call("GET", "/auth/status", nil, 200)
+	equal(t, anon["initialized"], true)
+	equal(t, anon["requires_setup_token"], false)
+	equal(t, anon["authenticated"], false)
+	equal(t, anon["default_password"], false)
+
+	p.call("POST", "/auth/login", M{"username": "admin", "password": "admin"}, 200)
+	authed := p.call("GET", "/auth/status", nil, 200)
+	equal(t, authed["authenticated"], true)
+	equal(t, authed["username"], "admin")
+	equal(t, authed["default_password"], true)
+
+	p.call("POST", "/auth/password", M{"current_password": "admin", "new_password": "changed-strong-pass"}, 200)
+	afterChange := p.call("GET", "/auth/status", nil, 200)
+	equal(t, afterChange["default_password"], false)
+
+	p.restart()
+	p.call("POST", "/auth/logout", nil, 200)
+	p.call("POST", "/auth/login", M{"username": "admin", "password": "admin"}, 401)
+	p.call("POST", "/auth/login", M{"username": "admin", "password": "changed-strong-pass"}, 200)
+	afterRestart := p.call("GET", "/auth/status", nil, 200)
+	equal(t, afterRestart["default_password"], false)
 }
 
 func TestLogoutDeleteFailure(t *testing.T) {

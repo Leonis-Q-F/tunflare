@@ -1,11 +1,13 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LayoutGroup, m } from 'motion/react'
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageReveal, easeExpo, springSnappy } from '@/components/ui/motion'
 import {
   api,
+  client,
   encode,
   profileAction,
   profilesPath,
@@ -48,6 +50,7 @@ function Password() {
               new_password: f.get('next'),
             })
             form.reset()
+            await client.invalidateQueries({ queryKey: ['/auth/status'] })
             toast.success('密码已更新，其他会话已退出')
           })
         }}
@@ -220,7 +223,11 @@ const settingsTabs: { key: SettingsTab; label: string }[] = [
 export default function Settings({ profiles }: { profiles: UseQueryResult<Items<Profile>> }) {
   const activeId = profiles.data?.items.find((p) => p.is_active)?.id
   const { data: info, error, refetch } = useGet<Info>('/system/info')
-  const [tab, setTab] = useState<SettingsTab>('credentials')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const tab: SettingsTab =
+    requestedTab === 'security' || requestedTab === 'audit' ? requestedTab : 'credentials'
+  const setTab = (next: SettingsTab) => setSearchParams({ tab: next }, { replace: true })
   const [dialog, show] = useState<DialogState>()
   const { run, busy } = useAction()
   const close = () => show(undefined)

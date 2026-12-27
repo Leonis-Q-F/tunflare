@@ -4,6 +4,7 @@ export type Auth = {
   authenticated: boolean
   username: string
   requires_setup_token: boolean
+  default_password?: boolean
 }
 export type Info = {
   version: string

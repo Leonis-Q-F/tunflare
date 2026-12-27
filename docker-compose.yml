@@ -3,7 +3,7 @@ services:
     image: ghcr.io/leonis-q-f/tunflare:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     environment:
       PANEL_LISTEN_ADDR: ":8080"
       PANEL_DATA_DIR: /data
@@ -13,6 +13,7 @@ services:
       PANEL_LOG_RING_SIZE: "500"
       PANEL_ALLOW_LOOPBACK_PROBE: "true"
       PANEL_TRUST_PROXY: "false"
+      PANEL_REQUIRE_SETUP_TOKEN: "false"
       PANEL_ADMIN_USER: ${PANEL_ADMIN_USER:-}
       PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}
       PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:-}

@@ -43,6 +43,7 @@ func TestShutdownWithSSE(t *testing.T) {
 	cmd := exec.Command(executable, "-test.run=^TestShutdownWithSSE$")
 	cmd.Env = []string{
 		"PANEL_SHUTDOWN_TEST=child",
+		"PANEL_REQUIRE_SETUP_TOKEN=true",
 		"PANEL_CF_API_BASE_URL=" + upstream.URL + "/client/v4",
 		"PANEL_LISTEN_ADDR=" + addr,
 		"PANEL_DATA_DIR=" + dir,

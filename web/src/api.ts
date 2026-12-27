@@ -30,6 +30,7 @@ export function clearSession() {
     authenticated: false,
     username: '',
     requires_setup_token: false,
+    default_password: false,
   })
 }
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'

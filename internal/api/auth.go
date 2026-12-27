@@ -69,6 +69,13 @@ func (s *Server) initialized() (bool, error) {
 	e := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM admin_users)").Scan(&ok)
 	return ok, e
 }
+
+func (s *Server) usingDefaultPassword() (bool, error) {
+	var ok bool
+	e := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM meta WHERE key='default_password' AND value='1')").Scan(&ok)
+	return ok, e
+}
+
 func (s *Server) tokenFile() string { return filepath.Join(s.cfg.DataDir, "setup.token") }
 func (s *Server) bootstrap() error {
 	ok, e := s.initialized()
@@ -80,6 +87,21 @@ func (s *Server) bootstrap() error {
 		if e != nil {
 			return e
 		}
+		ok = true
+	}
+	if !ok && !s.cfg.RequireSetupToken {
+		hash := crypto.Password("admin")
+		e = s.db.Tx(func(tx *sql.Tx) error {
+			if _, err := tx.Exec("INSERT INTO admin_users VALUES(1,?,?)", "admin", hash); err != nil {
+				return err
+			}
+			_, err := tx.Exec("INSERT OR REPLACE INTO meta VALUES('default_password','1')")
+			return err
+		})
+		if e != nil {
+			return e
+		}
+		fmt.Fprintln(os.Stderr, "首次启动已创建默认管理员账号（用户名：admin），请登录后尽快修改默认密码。")
 		ok = true
 	}
 	if ok {
@@ -108,7 +130,23 @@ func (s *Server) bootstrap() error {
 
 func (s *Server) authStatus(q *request) (any, error) {
 	ok, e := s.initialized()
-	return M{"initialized": ok, "requires_setup_token": !ok, "authenticated": q.user != "", "username": q.user}, e
+	if e != nil {
+		return nil, e
+	}
+	defaultPassword := false
+	if q.user != "" {
+		defaultPassword, e = s.usingDefaultPassword()
+		if e != nil {
+			return nil, e
+		}
+	}
+	return M{
+		"initialized":          ok,
+		"requires_setup_token": !ok,
+		"authenticated":        q.user != "",
+		"username":             q.user,
+		"default_password":     defaultPassword,
+	}, nil
 }
 
 func (s *Server) cookie(q *request, value string, expires time.Time) {
@@ -230,6 +268,9 @@ func (s *Server) password(q *request) (any, error) {
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
 			return problem(403, "FORBIDDEN", "原密码已变更")
+		}
+		if _, e := tx.Exec("DELETE FROM meta WHERE key='default_password'"); e != nil {
+			return e
 		}
 		_, e = tx.Exec("DELETE FROM sessions WHERE id<>?", q.session)
 		return e

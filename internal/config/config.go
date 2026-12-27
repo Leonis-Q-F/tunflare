@@ -17,6 +17,7 @@ type Config struct {
 	MasterKey            string
 	AdminUser            string
 	AdminPassword        string
+	RequireSetupToken    bool
 	TrustProxy           bool
 	SessionTTL           time.Duration
 	LogRingSize          int
@@ -46,6 +47,9 @@ func Load() (Config, error) {
 		AdminPassword:        os.Getenv("PANEL_ADMIN_PASSWORD"),
 	}
 	var err error
+	if c.RequireSetupToken, err = strconv.ParseBool(env("PANEL_REQUIRE_SETUP_TOKEN", "false")); err != nil {
+		return c, err
+	}
 	if c.TrustProxy, err = strconv.ParseBool(env("PANEL_TRUST_PROXY", "false")); err != nil {
 		return c, err
 	}

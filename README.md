@@ -54,7 +54,7 @@ Go `net/http` 提供 Vite 构建的前端、`/api/v1` 和 `/healthz`。纯 Go SQ
 
 ## 快速开始
 
-预构建多架构镜像（`linux/amd64` 与 `linux/arm64`）已自动发布至 GitHub Container Registry（`ghcr.io/leonis-q-f/tunflare:latest`），无需下载源码或本地编译。以下两种方式均默认仅向宿主机回环地址（`127.0.0.1:8080`）暴露端口。
+预构建多架构镜像（`linux/amd64` 与 `linux/arm64`）已自动发布至 GitHub Container Registry（`ghcr.io/leonis-q-f/tunflare:latest`），无需下载源码或本地编译。以下两种方式均默认映射宿主机 `8080` 端口，方便局域网 NAS 与远程服务器直接访问。
 
 ### 方式一：Docker Compose（推荐）
 
@@ -66,9 +66,10 @@ services:
     image: ghcr.io/leonis-q-f/tunflare:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     environment:
       PANEL_TRUST_PROXY: "false"
+      PANEL_REQUIRE_SETUP_TOKEN: "false"
       PANEL_ADMIN_USER: ${PANEL_ADMIN_USER:-}
       PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}
       PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:-}
@@ -79,43 +80,42 @@ volumes:
   panel-data:
 ```
 
-也可以直接下载仓库中的完整 [docker-compose.yml](docker-compose.yml)：
+也可以直接下载仓库中的完整 [docker-compose.yml](docker-compose.yml) 并启动：
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
-```
-
-启动服务并读取一次性初始化令牌：
-
-```sh
 docker compose up -d
-docker compose exec panel cat /data/setup.token
 ```
 
-**无人值守初始化**。首次启动前，在 `docker-compose.yml` 同级目录创建 `.env`（执行 `chmod 600 .env`）或在 `environment` 中同时设置 `PANEL_ADMIN_USER` 和 `PANEL_ADMIN_PASSWORD`。启动后可直接登录，初始化完成后清空这两个值并重建容器。已有管理员的密码在面板中修改。
+若希望将数据保存在当前部署目录下，可将 `volumes` 替换为 `- ./data:/data`（在通用 Linux 宿主机上需先确保 UID/GID `1000:1000` 对该目录具备读写权限）。
 
 ### 方式二：单条 `docker run` 命令
 
 ```sh
 docker volume create tunflare-data
 docker run -d --name tunflare --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
+  -p 8080:8080 \
   -v tunflare-data:/data \
   ghcr.io/leonis-q-f/tunflare:latest
-docker exec tunflare cat /data/setup.token
 ```
 
 若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare`，将卷映射替换为 `-v /srv/tunflare:/data`。
 
 ### 首次登录与配置
 
-打开[面板](http://127.0.0.1:8080)，输入上方获取的一次性初始化令牌，创建管理员并设置至少 8 字节的密码。面板随即删除令牌文件并自动登录。在「设置 → API 凭据」中添加并启用凭据，点击「验证权限」。
+启动后直接在浏览器打开 `http://<设备IP>:8080`（本机为 [http://127.0.0.1:8080](http://127.0.0.1:8080)），使用默认管理员账号 `admin`、密码 `admin` 登录。
+
+登录成功后页面顶部会提示修改默认密码，请点击「立即修改密码」（或进入「设置 → 安全与系统」）设置至少 8 字节的新密码。随后在「设置 → API 凭据」中添加并启用 Cloudflare API Token，点击「验证权限」即可管理隧道。
+
+**公网部署可选加固初始化**：
+- **预设初始账密**：首次启动前在 `.env`（权限 `0600`）或 `environment` 中同时设置 `PANEL_ADMIN_USER` 与 `PANEL_ADMIN_PASSWORD`，跳过默认 `admin` 密码。初始化完成后清空这两项并重建容器。
+- **启用一次性令牌文件**：设置 `PANEL_REQUIRE_SETUP_TOKEN=true`，容器将生成 `/data/setup.token`（权限 `0600`，不输出到日志），通过 `docker compose exec panel cat /data/setup.token` 读取后在初始化页面创建管理员。
 
 如需从源码本地构建，可在克隆仓库后执行 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。
 
 ## 反向代理配置
 
-在同一宿主机上使用受信任的 HTTPS 反向代理，限制直接访问面板。在 [docker-compose.yml](docker-compose.yml) 的 `services.panel.environment` 中设置 `PANEL_TRUST_PROXY: "true"`，执行 `docker compose up -d`。代理需保留原始 Host，覆盖转发头，并关闭 SSE 响应缓冲。
+在同一宿主机上使用受信任的 HTTPS 反向代理时，建议将 [docker-compose.yml](docker-compose.yml) 中的端口映射收紧为 `"127.0.0.1:8080:8080"`，并在 `services.panel.environment` 中设置 `PANEL_TRUST_PROXY: "true"`，再执行 `docker compose up -d`。代理需保留原始 Host，覆盖转发头，并关闭 SSE 响应缓冲。
 
 ### Nginx
 
@@ -164,7 +164,7 @@ panel.example.com {
 
 ## 安全模型
 
-- 密码使用 Argon2id 哈希。服务端以 `0600` 权限写入 `setup.token`，日志仅记录文件路径，标准输出和日志均不打印令牌。
+- 密码使用 Argon2id 哈希。默认首次启动创建 `admin` / `admin` 并在登录后持续提示修改默认密码（未登录请求不暴露该状态）；启用 `PANEL_REQUIRE_SETUP_TOKEN=true` 时改为以 `0600` 权限写入 `setup.token`，标准输出和日志均不打印令牌。
 - 会话 Cookie 设置 `HttpOnly` 和 `SameSite=Lax`，HTTPS 下启用 `Secure`。每个 IP 每分钟最多尝试登录 8 次。
 - 变更请求必须携带 `X-CF-Panel-Request: 1`。若含 `Origin`，其协议和主机必须与请求一致。
 - 令牌、配置快照和备份使用 AES-256-GCM 加密存储。脱敏范围包括当前请求使用的 API Token。连接器日志在推送前脱敏。
@@ -226,6 +226,7 @@ docker compose exec panel tunflare -healthcheck
 | `PANEL_MASTER_KEY` | 空 | 32 字节原值、对应的标准 Base64 或 64 位十六进制编码。留空使用 `master.key`（权限 `0600`）。 |
 | `PANEL_ADMIN_USER` | 空 | 初始管理员用户名，需与密码同时设置 |
 | `PANEL_ADMIN_PASSWORD` | 空 | 初始密码，仅在尚未创建管理员时生效 |
+| `PANEL_REQUIRE_SETUP_TOKEN` | `false` | 设为 `true` 时禁用默认 `admin` 账号，首次启动强制校验 `/data/setup.token` |
 | `PANEL_TRUST_PROXY` | `false` | 信任代理设置的 `X-Forwarded-Proto` 和 `X-Forwarded-For` |
 | `PANEL_SESSION_TTL` | `24h` | 会话有效期，使用正值 Go 时长 |
 | `PANEL_LOG_RING_SIZE` | `500` | 每条隧道在内存中保留的日志行数，范围为 1 至 100000 |
