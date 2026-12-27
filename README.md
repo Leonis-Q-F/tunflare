@@ -54,23 +54,51 @@ Go `net/http` serves the Vite build, `/api/v1` and `/healthz`. Pure-Go SQLite us
 
 ## Quick start
 
-Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry (`ghcr.io/leonis-q-f/tunflare:latest`). No source clone or local build is required. Both methods below publish only on the host loopback interface.
+Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry (`ghcr.io/leonis-q-f/tunflare:latest`). No source clone or local build is required. Both methods below publish only on the host loopback interface (`127.0.0.1:8080`).
 
-### Docker Compose (Recommended)
+### Option 1: Docker Compose (Recommended)
 
-Download [docker-compose.yml](docker-compose.yml) (or copy it to any empty directory) and start directly:
+Create a `docker-compose.yml` with the following contents (or paste directly into Portainer, 1Panel, Dockge or a NAS Compose stack):
+
+```yaml
+services:
+  panel:
+    image: ghcr.io/leonis-q-f/tunflare:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # Enable only when all traffic passes through a trusted reverse proxy.
+      PANEL_TRUST_PROXY: "false"
+      # Optional: create the initial admin automatically; leave empty to use /data/setup.token.
+      PANEL_ADMIN_USER: ${PANEL_ADMIN_USER:-}
+      PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}
+      # Optional: auto-generates /data/master.key when empty; keep the original key for existing data.
+      PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:-}
+    volumes:
+      # For a host bind mount, grant read/write access to UID 1000 and GID 1000 first.
+      - panel-data:/data
+
+volumes:
+  panel-data:
+```
+
+Alternatively, download the full [docker-compose.yml](docker-compose.yml) from the repository:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
+```
+
+Start the stack and read the one-time bootstrap token:
+
+```sh
 docker compose up -d
 docker compose exec panel cat /data/setup.token
 ```
 
-Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **设置 → API 凭据**, activate it and select **验证权限**.
+**Unattended bootstrap.** Before the first start, create a `.env` file alongside `docker-compose.yml` (run `chmod 600 .env`) or set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD` in `environment`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
 
-**Unattended bootstrap.** Before the first start, create a `.env` file alongside `docker-compose.yml`, run `chmod 600 .env` and set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
-
-### Single `docker run` command
+### Option 2: Single `docker run` command
 
 ```sh
 docker volume create tunflare-data
@@ -81,7 +109,11 @@ docker run -d --name tunflare --restart unless-stopped \
 docker exec tunflare cat /data/setup.token
 ```
 
-Complete the same browser setup. For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare` and replace the volume mapping with `/srv/tunflare:/data`.
+For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare` and replace the volume mapping with `-v /srv/tunflare:/data`.
+
+### First-time setup
+
+Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **设置 → API 凭据**, activate it and select **验证权限**.
 
 To build from source locally instead of pulling the pre-built image, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` from a cloned checkout.
 

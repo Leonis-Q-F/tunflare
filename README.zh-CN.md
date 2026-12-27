@@ -54,23 +54,51 @@ Go `net/http` 提供 Vite 构建的前端、`/api/v1` 和 `/healthz`。纯 Go SQ
 
 ## 快速开始
 
-预构建多架构镜像（`linux/amd64` 与 `linux/arm64`）已自动发布至 GitHub Container Registry（`ghcr.io/leonis-q-f/tunflare:latest`），**无需下载源码或本地编译**，直接拉取即可部署。以下两种方式均默认仅向宿主机回环地址发布端口。
+预构建多架构镜像（`linux/amd64` 与 `linux/arm64`）已自动发布至 GitHub Container Registry（`ghcr.io/leonis-q-f/tunflare:latest`），无需下载源码或本地编译。以下两种方式均默认仅向宿主机回环地址（`127.0.0.1:8080`）暴露端口。
 
-### Docker Compose（推荐）
+### 方式一：Docker Compose（推荐）
 
-在任意空目录下载 [docker-compose.yml](docker-compose.yml) 后直接启动：
+新建 `docker-compose.yml` 并填入以下内容（也可直接粘贴至 Portainer、1Panel、Dockge 或 NAS 的 Compose 编排面板）：
+
+```yaml
+services:
+  panel:
+    image: ghcr.io/leonis-q-f/tunflare:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # 仅在所有请求均经过受信任的反向代理时设为 true
+      PANEL_TRUST_PROXY: "false"
+      # 可选：首次启动自动创建管理员，留空时通过 /data/setup.token 初始化
+      PANEL_ADMIN_USER: ${PANEL_ADMIN_USER:-}
+      PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:-}
+      # 可选：留空时自动生成 /data/master.key；已初始化的数据库须继续使用原主密钥
+      PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:-}
+    volumes:
+      # 若改为绑定宿主机目录，请先为 UID 1000、GID 1000 提供读写权限
+      - panel-data:/data
+
+volumes:
+  panel-data:
+```
+
+也可以直接下载仓库中的完整 [docker-compose.yml](docker-compose.yml)：
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
+```
+
+启动服务并读取一次性初始化令牌：
+
+```sh
 docker compose up -d
 docker compose exec panel cat /data/setup.token
 ```
 
-打开[面板](http://127.0.0.1:8080)，输入一次性初始化令牌，创建管理员并设置至少 8 字节的密码。面板随即删除令牌文件并自动登录。在「设置 → API 凭据」中添加并启用凭据，点击「验证权限」。
+**无人值守初始化**。首次启动前，在 `docker-compose.yml` 同级目录创建 `.env`（执行 `chmod 600 .env`）或在 `environment` 中同时设置 `PANEL_ADMIN_USER` 和 `PANEL_ADMIN_PASSWORD`。启动后可直接登录，初始化完成后清空这两个值并重建容器。已有管理员的密码在面板中修改。
 
-**无人值守初始化**。首次启动前，在 `docker-compose.yml` 同级目录创建 `.env`，执行 `chmod 600 .env`，同时设置 `PANEL_ADMIN_USER` 和 `PANEL_ADMIN_PASSWORD`。启动 Compose 后直接登录。初始化完成后清空这两个值并重建容器。已有管理员的密码在面板中修改。
-
-### 单条 `docker run` 命令
+### 方式二：单条 `docker run` 命令
 
 ```sh
 docker volume create tunflare-data
@@ -81,7 +109,11 @@ docker run -d --name tunflare --restart unless-stopped \
 docker exec tunflare cat /data/setup.token
 ```
 
-按上述步骤在浏览器中初始化。若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare`，将卷映射替换为 `/srv/tunflare:/data`。
+若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare`，将卷映射替换为 `-v /srv/tunflare:/data`。
+
+### 首次登录与配置
+
+打开[面板](http://127.0.0.1:8080)，输入上方获取的一次性初始化令牌，创建管理员并设置至少 8 字节的密码。面板随即删除令牌文件并自动登录。在「设置 → API 凭据」中添加并启用凭据，点击「验证权限」。
 
 如需从源码本地构建，可在克隆仓库后执行 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。
 
