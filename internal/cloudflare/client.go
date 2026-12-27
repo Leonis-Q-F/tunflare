@@ -93,19 +93,93 @@ func (c *Client) Enum(value string, allowed ...string) string {
 	return "unknown"
 }
 
+type pageInfo struct {
+	Page    int
+	Count   *int
+	PerPage int
+	Pages   int
+	Total   int
+}
+
 type envelope struct {
-	Success bool
-	Result  json.RawMessage
-	Errors  []struct {
-		Code int
+	Success   bool
+	HasResult bool
+	Result    any
+	ErrorCode int
+	HasError  bool
+	Info      pageInfo
+}
+
+func parseInt(v any) (int, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
 	}
-	Info struct {
-		Page    int
-		Count   *int
-		PerPage int `json:"per_page"`
-		Pages   int `json:"total_pages"`
-		Total   int `json:"total_count"`
-	} `json:"result_info"`
+	i, err := n.Int64()
+	if err != nil || i < -2147483648 || i > 2147483647 {
+		return 0, false
+	}
+	return int(i), true
+}
+
+func parseEnvelope(v any) (envelope, bool) {
+	m := Obj(v)
+	if m == nil {
+		return envelope{}, false
+	}
+	var res envelope
+	if raw, exists := m["success"]; exists && raw != nil {
+		b, ok := raw.(bool)
+		if !ok {
+			return envelope{}, false
+		}
+		res.Success = b
+	}
+	res.Result, res.HasResult = m["result"]
+	if raw, exists := m["errors"]; exists && raw != nil {
+		errs, ok := raw.([]any)
+		if !ok {
+			return envelope{}, false
+		}
+		if len(errs) > 0 {
+			if e0 := Obj(errs[0]); e0 != nil {
+				if code, ok := parseInt(e0["code"]); ok {
+					res.ErrorCode, res.HasError = code, true
+				}
+			}
+		}
+	}
+	if raw, exists := m["result_info"]; exists && raw != nil {
+		info := Obj(raw)
+		if info == nil {
+			return envelope{}, false
+		}
+		for _, field := range []struct {
+			key string
+			dst *int
+		}{
+			{"page", &res.Info.Page},
+			{"per_page", &res.Info.PerPage},
+			{"total_pages", &res.Info.Pages},
+			{"total_count", &res.Info.Total},
+		} {
+			if fv, ok := info[field.key]; ok && fv != nil {
+				n, valid := parseInt(fv)
+				if !valid {
+					return envelope{}, false
+				}
+				*field.dst = n
+			}
+		}
+		if fv, ok := info["count"]; ok && fv != nil {
+			n, valid := parseInt(fv)
+			if !valid {
+				return envelope{}, false
+			}
+			res.Info.Count = &n
+		}
+	}
+	return res, true
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body any) (envelope, error) {
@@ -131,11 +205,15 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (en
 	if e != nil || len(b) > 16<<20 {
 		return res, Upstream("读取 Cloudflare 响应失败")
 	}
-	_, parse := Decode(b)
+	v, parse := Decode(b)
 	if parse == nil {
-		parse = json.Unmarshal(b, &res)
+		var ok bool
+		res, ok = parseEnvelope(v)
+		if !ok {
+			parse = Upstream("Cloudflare 响应无效")
+		}
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && parse == nil && res.Success && len(res.Result) > 0 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && parse == nil && res.Success && res.HasResult {
 		return res, nil
 	}
 	code, status, msg := "UPSTREAM_ERROR", 502, "Cloudflare 请求失败"
@@ -143,8 +221,8 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (en
 		code, status, msg = "UPSTREAM_PERMISSION_DENIED", 403, "Cloudflare 拒绝访问"
 	}
 	details := M{"upstream_status": resp.StatusCode}
-	if len(res.Errors) > 0 {
-		details["upstream_code"] = res.Errors[0].Code
+	if res.HasError {
+		details["upstream_code"] = res.ErrorCode
 	}
 	return res, &Error{status, code, msg, details}
 }
@@ -157,7 +235,34 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	if out == nil {
 		return nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(res.Result))
+	switch dst := out.(type) {
+	case *M:
+		if res.Result == nil {
+			*dst = nil
+			return nil
+		}
+		m := Obj(res.Result)
+		if m == nil {
+			return Upstream("Cloudflare 数据格式错误")
+		}
+		*dst = m
+		return nil
+	case *string:
+		if res.Result == nil {
+			*dst = ""
+			return nil
+		}
+		s, ok := res.Result.(string)
+		if !ok {
+			return Upstream("Cloudflare 数据格式错误")
+		}
+		*dst = s
+		return nil
+	case *any:
+		*dst = res.Result
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(JSON(res.Result)))
 	dec.UseNumber()
 	if dec.Decode(out) != nil {
 		return Upstream("Cloudflare 数据格式错误")
@@ -197,10 +302,25 @@ func (c *Client) listPage(
 		return nil, r, e
 	}
 	var chunk []M
-	d := json.NewDecoder(bytes.NewReader(r.Result))
-	d.UseNumber()
+	if r.Result != nil {
+		arr, ok := r.Result.([]any)
+		if !ok {
+			return nil, r, Upstream("分页响应无效")
+		}
+		chunk = make([]M, len(arr))
+		for idx, elem := range arr {
+			if elem == nil {
+				continue
+			}
+			m := Obj(elem)
+			if m == nil {
+				return nil, r, Upstream("分页响应无效")
+			}
+			chunk[idx] = m
+		}
+	}
 	i := r.Info
-	if d.Decode(&chunk) != nil || i.Page != 0 && i.Page != page || i.Pages < 0 || i.Total < 0 || i.PerPage < 0 {
+	if i.Page != 0 && i.Page != page || i.Pages < 0 || i.Total < 0 || i.PerPage < 0 {
 		return nil, r, Upstream("分页响应无效")
 	}
 	return chunk, r, nil

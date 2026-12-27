@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { LayoutGroup, motion } from 'motion/react'
+import { LayoutGroup, m } from 'motion/react'
 import { ChevronDown, Copy, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -220,7 +220,7 @@ export default function TunnelDetail({ base, profileKey, tunnels, zones }: Props
                 )}
               >
                 {active && (
-                  <motion.span
+                  <m.span
                     layoutId="tunnel-tab-pill"
                     transition={springSnappy}
                     className="pointer-events-none absolute inset-0 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-solid)] shadow-[var(--specular),0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:bg-white/[0.08]"
@@ -307,7 +307,7 @@ function WorkspaceTabs({
 
   return (
     <>
-      <motion.div
+      <m.div
         key={tab}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
@@ -339,7 +339,7 @@ function WorkspaceTabs({
           ))}
 
         {tab === 'backups' && <Backups url={url} readonly={config.readonly} reload={reload} />}
-      </motion.div>
+      </m.div>
 
       {customProbeOpen && (
         <Modal

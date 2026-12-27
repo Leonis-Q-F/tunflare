@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -112,62 +113,72 @@ func otherTunnels(ctx context.Context, c *cf.Client, account string) int {
 
 func (s *Server) listTunnels(q *request, c *cf.Client, p store.Profile, base string) (any, error) {
 	cacheKey := profileScope(p) + "|tunnels|" + q.key.Account
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getMap(cacheKey); ok {
-			for _, raw := range cf.Array(cached["items"]) {
-				if item := cf.Obj(raw); item != nil {
-					k := cf.Key{Account: q.key.Account, Tunnel: cf.Str(item, "id")}
-					item["runner"] = s.runners.Get(k).Summary()
+	raw, e := s.cache.do(
+		q.Context(),
+		cacheKey,
+		wantRefresh(q.Request),
+		func(ctx context.Context, gen uint64) (json.RawMessage, error) {
+			list, err := c.ListTolerant(ctx, base, url.Values{"is_deleted": {"false"}})
+			if err != nil {
+				return nil, err
+			}
+			items, warnings := []M{}, []string{}
+			if !list.Complete {
+				warnings = append(warnings, list.Warning)
+			}
+			keys := []cf.Key{}
+			valid := []M{}
+			for _, t := range list.Items {
+				id := cf.Str(t, "id")
+				if !c.ValidID(id) {
+					continue
+				}
+				keys = append(keys, cf.Key{Account: q.key.Account, Tunnel: id})
+				valid = append(valid, t)
+			}
+			if len(valid) != len(list.Items) {
+				list.Complete = false
+				warnings = append(warnings, "已跳过标识无效的隧道。")
+			}
+			results := loadConnections(ctx, c, keys)
+			unknown := false
+			for i, k := range keys {
+				m, w := s.summary(c, k, valid[i], results[i])
+				items = append(items, m)
+				unknown = unknown || w != ""
+			}
+			if unknown {
+				warnings = append(warnings, "部分隧道的连接器状态未知，请检查权限或稍后刷新。")
+			}
+			other := 0
+			if len(items) == 0 && list.Complete {
+				other = otherTunnels(ctx, c, q.key.Account)
+				if other > 0 {
+					warnings = append(warnings, "此账号存在其他类型的隧道，面板仅展示 cloudflared 隧道。")
 				}
 			}
-			return cached, nil
-		}
-	}
-	list, e := c.ListTolerant(q.Context(), base, url.Values{"is_deleted": {"false"}})
+			out := M{
+				"items": items, "warnings": warnings, "profile_id": c.ProfileID, "profile_name": c.Clean(p.Name),
+				"account_id": q.key.Account, "list_complete": list.Complete, "other_tunnel_types_count": other,
+			}
+			encoded := json.RawMessage(cf.JSON(out))
+			if list.Complete && !unknown {
+				s.cache.setRawIfCurrent(gen, cacheKey, q.key.Account, "", encoded)
+			}
+			return encoded, nil
+		})
 	if e != nil {
 		return nil, e
 	}
-	items, warnings := []M{}, []string{}
-	if !list.Complete {
-		warnings = append(warnings, list.Warning)
+	out, ok := s.cache.decodeMap(raw)
+	if !ok {
+		return raw, nil
 	}
-	keys := []cf.Key{}
-	valid := []M{}
-	for _, t := range list.Items {
-		id := cf.Str(t, "id")
-		if !c.ValidID(id) {
-			continue
+	for _, itemRaw := range cf.Array(out["items"]) {
+		if item := cf.Obj(itemRaw); item != nil {
+			k := cf.Key{Account: q.key.Account, Tunnel: cf.Str(item, "id")}
+			item["runner"] = s.runners.Get(k).Summary()
 		}
-		keys = append(keys, cf.Key{Account: q.key.Account, Tunnel: id})
-		valid = append(valid, t)
-	}
-	if len(valid) != len(list.Items) {
-		list.Complete = false
-		warnings = append(warnings, "已跳过标识无效的隧道。")
-	}
-	results := loadConnections(q.Context(), c, keys)
-	unknown := false
-	for i, k := range keys {
-		m, w := s.summary(c, k, valid[i], results[i])
-		items = append(items, m)
-		unknown = unknown || w != ""
-	}
-	if unknown {
-		warnings = append(warnings, "部分隧道的连接器状态未知，请检查权限或稍后刷新。")
-	}
-	other := 0
-	if len(items) == 0 && list.Complete {
-		other = otherTunnels(q.Context(), c, q.key.Account)
-		if other > 0 {
-			warnings = append(warnings, "此账号存在其他类型的隧道，面板仅展示 cloudflared 隧道。")
-		}
-	}
-	out := M{
-		"items": items, "warnings": warnings, "profile_id": c.ProfileID, "profile_name": c.Clean(p.Name),
-		"account_id": q.key.Account, "list_complete": list.Complete, "other_tunnel_types_count": other,
-	}
-	if list.Complete && !unknown {
-		s.cache.set(cacheKey, q.key.Account, "", out)
 	}
 	return out, nil
 }
@@ -229,46 +240,63 @@ func (s *Server) tunnel(q *request) (any, error) {
 		return nil, e
 	}
 	cacheKey := profileScope(p) + "|tunnel|" + k.Account + "|" + k.Tunnel
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getMap(cacheKey); ok {
-			runnerSummary := s.runners.Get(k).Summary()
-			if tm := cf.Obj(cached["tunnel"]); tm != nil {
-				tm["runner"] = runnerSummary
+	raw, e := s.cache.do(
+		ctx,
+		cacheKey,
+		wantRefresh(q.Request),
+		func(fctx context.Context, gen uint64) (json.RawMessage, error) {
+			var (
+				t    M
+				tErr error
+				conn connections
+				wg   sync.WaitGroup
+			)
+			wg.Go(func() { t, tErr = c.Get(fctx, k.Path()) })
+			wg.Go(func() { conn = lookup(fctx, c, k) })
+			wg.Wait()
+			if tErr != nil {
+				return nil, tErr
 			}
-			cached["runner"] = runnerSummary
-			cached["backup_count"] = n
-			return cached, nil
-		}
+			if cf.Str(t, "id") != k.Tunnel {
+				return nil, cf.Upstream("隧道 ID 不匹配")
+			}
+			m, warn := s.summary(c, k, t, conn)
+			live, cfgErr := c.ConfigFromTunnel(fctx, k, t)
+			var state any
+			if cfgErr == nil {
+				state, cfgErr = s.state(k, live, c)
+			}
+			if cfgErr != nil {
+				state = cf.Config{Source: "unknown"}.View(k, "", c)
+			}
+			out := M{"tunnel": m, "config_state": state, "runner": m["runner"], "backup_count": n}
+			encoded := json.RawMessage(cf.JSON(out))
+			if warn == "" && cfgErr == nil {
+				s.cache.setRawIfCurrent(gen, cacheKey, k.Account, k.Tunnel, encoded)
+				s.cache.setIfCurrent(
+					gen,
+					true,
+					profileScope(p)+"|config|"+k.Account+"|"+k.Tunnel,
+					k.Account,
+					k.Tunnel,
+					state,
+				)
+			}
+			return encoded, nil
+		})
+	if e != nil {
+		return nil, e
 	}
-	var (
-		t    M
-		tErr error
-		conn connections
-		wg   sync.WaitGroup
-	)
-	wg.Go(func() { t, tErr = c.Get(ctx, k.Path()) })
-	wg.Go(func() { conn = lookup(ctx, c, k) })
-	wg.Wait()
-	if tErr != nil {
-		return nil, tErr
+	out, ok := s.cache.decodeMap(raw)
+	if !ok {
+		return raw, nil
 	}
-	if cf.Str(t, "id") != k.Tunnel {
-		return nil, cf.Upstream("隧道 ID 不匹配")
+	runnerSummary := s.runners.Get(k).Summary()
+	if tm := cf.Obj(out["tunnel"]); tm != nil {
+		tm["runner"] = runnerSummary
 	}
-	m, warn := s.summary(c, k, t, conn)
-	live, cfgErr := c.ConfigFromTunnel(ctx, k, t)
-	var state any
-	if cfgErr == nil {
-		state, cfgErr = s.state(k, live, c)
-	}
-	if cfgErr != nil {
-		state = cf.Config{Source: "unknown"}.View(k, "", c)
-	}
-	out := M{"tunnel": m, "config_state": state, "runner": m["runner"], "backup_count": n}
-	if warn == "" && cfgErr == nil {
-		s.cache.set(cacheKey, k.Account, k.Tunnel, out)
-		s.cache.set(profileScope(p)+"|config|"+k.Account+"|"+k.Tunnel, k.Account, k.Tunnel, state)
-	}
+	out["runner"] = runnerSummary
+	out["backup_count"] = n
 	return out, nil
 }
 
@@ -296,30 +324,36 @@ func (s *Server) dns(q *request) (any, error) {
 		cacheScope = string(cf.JSON(names))
 	}
 	cacheKey := profileScope(p) + "|dns|" + q.key.Account + "|" + q.key.Tunnel + "|" + cacheScope
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getRaw(cacheKey); ok {
-			return cached, nil
-		}
-	}
-	if q.body["hostnames"] == nil {
-		cfg, e := c.Config(q.Context(), q.key)
-		if e != nil {
-			return nil, e
-		}
-		for _, v := range cfg.Rules() {
-			n := cf.Str(cf.Obj(v), "hostname")
-			if n != "" && n != "*" {
-				names = append(names, n)
+	return s.cache.do(
+		q.Context(),
+		cacheKey,
+		wantRefresh(q.Request),
+		func(ctx context.Context, gen uint64) (json.RawMessage, error) {
+			checkNames := names
+			if q.body["hostnames"] == nil {
+				cfg, err := c.Config(ctx, q.key)
+				if err != nil {
+					return nil, err
+				}
+				checkNames = []string{}
+				for _, v := range cfg.Rules() {
+					n := cf.Str(cf.Obj(v), "hostname")
+					if n != "" && n != "*" {
+						checkNames = append(checkNames, n)
+					}
+				}
 			}
-		}
-	}
-	results, e := c.Check(q.Context(), q.key, names)
-	if e != nil {
-		return nil, e
-	}
-	out := M{"target_cname": strings.ToLower(q.key.Tunnel) + ".cfargotunnel.com", "results": results}
-	s.cache.set(cacheKey, q.key.Account, q.key.Tunnel, out)
-	return out, nil
+			results, err := c.Check(ctx, q.key, checkNames)
+			if err != nil {
+				return nil, err
+			}
+			encoded := json.RawMessage(cf.JSON(M{
+				"target_cname": strings.ToLower(q.key.Tunnel) + ".cfargotunnel.com",
+				"results":      results,
+			}))
+			s.cache.setRawIfCurrent(gen, cacheKey, q.key.Account, q.key.Tunnel, encoded)
+			return encoded, nil
+		})
 }
 
 func (s *Server) probe(q *request) (any, error) {
@@ -351,13 +385,32 @@ func (s *Server) probe(q *request) (any, error) {
 	} else if cf.Str(q.body, "service") == "" {
 		return nil, cf.Invalid("缺少源站地址")
 	}
-	results := []any{}
-	for _, v := range rules {
-		result := probe.Run(q.Context(), s.cfg, v)
-		if v["is_catch_all"] == true {
+	results := make([]any, len(rules))
+	if len(rules) == 1 {
+		result := probe.Run(q.Context(), s.cfg, rules[0])
+		if rules[0]["is_catch_all"] == true {
 			result["is_catch_all"] = true
 		}
-		results = append(results, cf.Safe(c, result))
+		results[0] = cf.Safe(c, result)
+	} else if len(rules) > 1 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		for range min(len(rules), 6) {
+			wg.Go(func() {
+				for i := range jobs {
+					result := probe.Run(q.Context(), s.cfg, rules[i])
+					if rules[i]["is_catch_all"] == true {
+						result["is_catch_all"] = true
+					}
+					results[i] = cf.Safe(c, result)
+				}
+			})
+		}
+		for i := range rules {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
 	}
 	return M{"probe_location": "container", "note": "探测在面板运行环境中执行，localhost/127.0.0.1 指向容器自身。", "results": results}, nil
 }

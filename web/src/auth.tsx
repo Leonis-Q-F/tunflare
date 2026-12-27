@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 import { ArrowRight, KeyRound } from 'lucide-react'
 import { FieldGroup } from '@/components/ui/field'
 import { easeExpo } from '@/components/ui/motion'
@@ -14,7 +14,7 @@ export function AuthForm({ status }: { status: Auth }) {
 
   return (
     <main className="relative z-10 flex min-h-dvh items-center justify-center px-4 py-10">
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 14, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.3, ease: easeExpo }}
@@ -105,7 +105,7 @@ export function AuthForm({ status }: { status: Auth }) {
             </FieldGroup>
           </form>
         </Panel>
-      </motion.div>
+      </m.div>
     </main>
   )
 }

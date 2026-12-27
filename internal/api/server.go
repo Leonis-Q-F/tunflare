@@ -3,16 +3,19 @@ package api
 import (
 	"database/sql"
 	"debug/buildinfo"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tunflare/internal/config"
@@ -24,18 +27,26 @@ import (
 )
 
 type (
-	M      = cf.M
+	M             = cf.M
+	binaryVersion struct {
+		path    string
+		modTime int64
+		size    int64
+		version string
+	}
 	Server struct {
-		mux                         *http.ServeMux
-		cfg                         config.Config
-		db                          *store.DB
-		red                         *crypto.Redactor
-		runners                     *runner.Manager
-		transport                   *http.Transport
-		cache                       *readCache
-		setupMu, profilesMu, rateMu sync.Mutex
-		limits                      map[string]attempt
-		locks                       sync.Map
+		mux                                  *http.ServeMux
+		cfg                                  config.Config
+		db                                   *store.DB
+		red                                  *crypto.Redactor
+		runners                              *runner.Manager
+		transport                            *http.Transport
+		cache                                *readCache
+		setupMu, profilesMu, rateMu, cfVerMu sync.Mutex
+		cfVer                                binaryVersion
+		auditWrites                          atomic.Uint64
+		limits                               map[string]attempt
+		locks                                sync.Map
 	}
 )
 
@@ -93,6 +104,7 @@ func (s *Server) init() error {
 }
 
 func (s *Server) Close() error {
+	s.cache.close()
 	s.runners.Close()
 	if s.transport != nil {
 		s.transport.CloseIdleConnections()
@@ -109,7 +121,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes(static fs.FS) {
 	s.mux.HandleFunc(
 		"GET /healthz",
-		func(w http.ResponseWriter, _ *http.Request) { respond(w, 200, M{"status": "ok"}) },
+		func(w http.ResponseWriter, r *http.Request) { respond(w, r, 200, M{"status": "ok"}) },
 	)
 	const base = "/api/v1"
 	const tunnel = "/accounts/{account}/tunnels/{tunnel}"
@@ -152,24 +164,43 @@ func (s *Server) routes(static fs.FS) {
 		method, p, _ := strings.Cut(spec, " ")
 		s.mux.HandleFunc(method+" "+base+p, s.wrap(h))
 	}
-	missing := func(w http.ResponseWriter, _ *http.Request) { fail(w, sql.ErrNoRows) }
+	missing := func(w http.ResponseWriter, r *http.Request) { fail(w, r, sql.ErrNoRows) }
 	s.mux.HandleFunc("/api", missing)
 	s.mux.HandleFunc("/api/", missing)
 	s.mux.HandleFunc("/healthz", missing)
 	s.mux.HandleFunc("/", frontend(static))
 }
 
-func respond(w http.ResponseWriter, status int, v any) {
+func respond(w http.ResponseWriter, r *http.Request, status int, v any) {
+	var data []byte
+	if raw, ok := v.(json.RawMessage); ok {
+		data = raw
+	} else {
+		data = cf.JSON(v)
+	}
 	w.Header().Set("Content-Type", "application/json")
+	if len(data) >= 1024 {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if acceptsGzip(r) {
+			if gz, ok := compressBytes(data); ok {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+				w.WriteHeader(status)
+				_, _ = w.Write(gz)
+				return
+			}
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(status)
-	_, _ = w.Write(cf.JSON(v))
+	_, _ = w.Write(data)
 }
 
 func problem(status int, code, msg string) error {
 	return &cf.Error{Status: status, Code: code, Message: msg, Details: M{}}
 }
 
-func fail(w http.ResponseWriter, e error) {
+func fail(w http.ResponseWriter, r *http.Request, e error) {
 	var p *cf.Error
 	if errors.Is(e, sql.ErrNoRows) {
 		e = problem(404, "NOT_FOUND", "资源不存在")
@@ -177,7 +208,7 @@ func fail(w http.ResponseWriter, e error) {
 	if !errors.As(e, &p) {
 		p = &cf.Error{Status: 500, Code: "INTERNAL_ERROR", Message: "服务器内部错误", Details: M{}}
 	}
-	respond(w, p.Status, M{"error": M{"code": p.Code, "message": p.Message, "details": p.Details}})
+	respond(w, r, p.Status, M{"error": M{"code": p.Code, "message": p.Message, "details": p.Details}})
 }
 
 func (s *Server) wrap(h handler) http.HandlerFunc {
@@ -226,14 +257,19 @@ func (s *Server) wrap(h handler) http.HandlerFunc {
 			)
 			if err != nil && e == nil {
 				e = err
+			} else if err == nil && s.auditWrites.Add(1)%100 == 0 {
+				_, _ = s.db.Exec(
+					"DELETE FROM audit_logs WHERE id <= " +
+						"(SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1 OFFSET 10000)",
+				)
 			}
 		}
 		if e != nil {
-			fail(w, e)
+			fail(w, r, e)
 			return
 		}
 		if out != nil {
-			respond(w, q.status, out)
+			respond(w, r, q.status, out)
 		}
 	}
 }
@@ -323,6 +359,27 @@ func cloudflaredVersion(binary string) string {
 	return "cloudflared version " + build.Main.Version
 }
 
+func (s *Server) cachedCloudflaredVersion(binary string) string {
+	st, err := os.Stat(binary)
+	if err != nil {
+		return cloudflaredVersion(binary)
+	}
+	modTime := st.ModTime().UnixNano()
+	size := st.Size()
+	s.cfVerMu.Lock()
+	if s.cfVer.path == binary && s.cfVer.modTime == modTime && s.cfVer.size == size {
+		ver := s.cfVer.version
+		s.cfVerMu.Unlock()
+		return ver
+	}
+	s.cfVerMu.Unlock()
+	ver := cloudflaredVersion(binary)
+	s.cfVerMu.Lock()
+	s.cfVer = binaryVersion{path: binary, modTime: modTime, size: size, version: ver}
+	s.cfVerMu.Unlock()
+	return ver
+}
+
 func (s *Server) info(_ *request) (any, error) {
 	var count int
 	if e := s.db.QueryRow("SELECT count(*) FROM tunnel_runners").Scan(&count); e != nil {
@@ -331,7 +388,7 @@ func (s *Server) info(_ *request) (any, error) {
 	binary, e := exec.LookPath(s.cfg.CloudflaredBinary)
 	version := ""
 	if e == nil {
-		version = cloudflaredVersion(binary)
+		version = s.cachedCloudflaredVersion(binary)
 	}
 	return M{
 		"version":                  "1.0.0",

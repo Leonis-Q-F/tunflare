@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 import { Play, RotateCw, Search, Square, Terminal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card } from '@/components/ui/card'
@@ -290,7 +290,7 @@ export function Local({
 
         <AnimatePresence initial={false}>
           {local && (
-            <motion.div
+            <m.div
               key="local-controls"
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
@@ -349,7 +349,7 @@ export function Local({
                   <span>重启</span>
                 </Btn>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </Panel>

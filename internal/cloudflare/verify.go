@@ -60,28 +60,59 @@ func (c *Client) probe(ctx context.Context, feature, label, unit string, targets
 			Write:    "untested",
 		},
 	}
-	for _, t := range targets[:min(len(targets), limit)] {
-		if ctx.Err() != nil {
-			break
+	sample := targets[:min(len(targets), limit)]
+	type outcome struct {
+		done bool
+		err  error
+	}
+	outcomes := make([]outcome, len(sample))
+	if len(sample) > 0 {
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		for range min(len(sample), 4) {
+			wg.Go(func() {
+				for idx := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					t := sample[idx]
+					path := "/zones/" + t.id + "/dns_records"
+					var query url.Values
+					if feature == "tunnels" {
+						path = "/accounts/" + t.id + "/cfd_tunnel"
+						query = url.Values{"is_deleted": {"false"}}
+					}
+					step, cancel := context.WithTimeout(ctx, time.Second)
+					_, err := c.ListPage(step, path, query, 1)
+					cancel()
+					outcomes[idx] = outcome{done: true, err: err}
+				}
+			})
 		}
-		path := "/zones/" + t.id + "/dns_records"
-		var query url.Values
-		if feature == "tunnels" {
-			path = "/accounts/" + t.id + "/cfd_tunnel"
-			query = url.Values{"is_deleted": {"false"}}
+	dispatch:
+		for i := range sample {
+			select {
+			case <-ctx.Done():
+				break dispatch
+			case jobs <- i:
+			}
 		}
-		step, cancel := context.WithTimeout(ctx, time.Second)
-		_, e := c.ListPage(step, path, query, 1)
-		cancel()
+		close(jobs)
+		wg.Wait()
+	}
+	for i, o := range outcomes {
+		if !o.done {
+			continue
+		}
 		p.Tested++
 		switch {
-		case Denied(e):
+		case Denied(o.err):
 			p.Denied++
-		case e != nil:
+		case o.err != nil:
 			p.Errors++
 		default:
 			p.Readable++
-			p.readable = append(p.readable, t)
+			p.readable = append(p.readable, sample[i])
 		}
 	}
 	p.Scope = fmt.Sprintf("%d/%d 个%s可读", p.Readable, p.Tested, unit)

@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"compress/gzip"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -59,5 +61,62 @@ func TestFrontendFallback(t *testing.T) {
 				t.Fatalf("响应错误 %d %v %s", resp.StatusCode, resp.Header, b)
 			}
 		})
+	}
+}
+
+func TestStaticGzipCompression(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Mkdir(filepath.Join(dir, "assets"), 0o700))
+	payload := strings.Repeat("export const value = 'tunflare-static-payload';\n", 80)
+	check(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html><title>panel</title>"), 0o600))
+	check(t, os.WriteFile(filepath.Join(dir, "assets", "bundle.js"), []byte(payload), 0o600))
+	cfg := config.Config{
+		DataDir:       t.TempDir(),
+		SessionTTL:    time.Hour,
+		LogRingSize:   20,
+		AdminUser:     "admin",
+		AdminPassword: "test-password",
+	}
+	panel, e := api.NewServer(cfg, os.DirFS(dir))
+	check(t, e)
+	defer func() { check(t, panel.Close()) }()
+	server := httptest.NewServer(panel)
+	defer server.Close()
+	rawClient := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	defer rawClient.CloseIdleConnections()
+
+	req, e := http.NewRequest(http.MethodGet, server.URL+"/assets/bundle.js", nil)
+	check(t, e)
+	req.Header.Set("Accept-Encoding", "gzip, deflate")
+	resp, e := rawClient.Do(req)
+	check(t, e)
+	defer func() { _ = resp.Body.Close() }()
+	compressed, e := io.ReadAll(resp.Body)
+	check(t, e)
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != "gzip" ||
+		!strings.Contains(resp.Header.Get("Vary"), "Accept-Encoding") ||
+		!strings.Contains(resp.Header.Get("Content-Type"), "javascript") ||
+		len(compressed) >= len(payload) {
+		t.Fatalf("静态资源 gzip 响应异常 status=%d header=%v len=%d", resp.StatusCode, resp.Header, len(compressed))
+	}
+	gr, e := gzip.NewReader(strings.NewReader(string(compressed)))
+	check(t, e)
+	plain, e := io.ReadAll(gr)
+	check(t, e)
+	check(t, gr.Close())
+	if string(plain) != payload {
+		t.Fatal("gzip 解压内容不一致")
+	}
+
+	req2, e := http.NewRequest(http.MethodGet, server.URL+"/assets/bundle.js", nil)
+	check(t, e)
+	req2.Header.Set("Accept-Encoding", "gzip;q=0")
+	resp2, e := rawClient.Do(req2)
+	check(t, e)
+	defer func() { _ = resp2.Body.Close() }()
+	body2, e := io.ReadAll(resp2.Body)
+	check(t, e)
+	if resp2.Header.Get("Content-Encoding") != "" || string(body2) != payload {
+		t.Fatalf("禁用 gzip 响应异常 header=%v", resp2.Header)
 	}
 }

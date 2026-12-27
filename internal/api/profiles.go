@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -136,18 +138,19 @@ func (s *Server) accounts(q *request) (any, error) {
 		return nil, e
 	}
 	key := profileScope(p) + "|accounts"
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getRaw(key); ok {
-			return cached, nil
-		}
-	}
-	a, w, e := c.Accounts(q.Context(), p.Account)
-	if e != nil {
-		return nil, e
-	}
-	out := M{"items": a, "fallback_account_id": p.Account, "warning": w}
-	s.cache.set(key, "", "", out)
-	return out, nil
+	return s.cache.do(
+		q.Context(),
+		key,
+		wantRefresh(q.Request),
+		func(ctx context.Context, gen uint64) (json.RawMessage, error) {
+			a, w, err := c.Accounts(ctx, p.Account)
+			if err != nil {
+				return nil, err
+			}
+			encoded := json.RawMessage(cf.JSON(M{"items": a, "fallback_account_id": p.Account, "warning": w}))
+			s.cache.setRawIfCurrent(gen, key, "", "", encoded)
+			return encoded, nil
+		})
 }
 
 func (s *Server) zones(q *request) (any, error) {
@@ -157,23 +160,24 @@ func (s *Server) zones(q *request) (any, error) {
 	}
 	account := q.URL.Query().Get("account_id")
 	key := profileScope(p) + "|zones|" + account
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getRaw(key); ok {
-			return cached, nil
-		}
-	}
-	z, e := c.Zones(q.Context(), account)
-	if cf.Denied(e) {
-		out := M{"items": []M{}, "complete": false, "warning": "无区域读取权限"}
-		s.cache.set(key, account, "", out)
-		return out, nil
-	}
-	if e != nil {
-		return nil, e
-	}
-	out := M{"items": z, "complete": true, "warning": ""}
-	s.cache.set(key, account, "", out)
-	return out, nil
+	return s.cache.do(
+		q.Context(),
+		key,
+		wantRefresh(q.Request),
+		func(ctx context.Context, gen uint64) (json.RawMessage, error) {
+			z, err := c.Zones(ctx, account)
+			if cf.Denied(err) {
+				encoded := json.RawMessage(cf.JSON(M{"items": []M{}, "complete": false, "warning": "无区域读取权限"}))
+				s.cache.setRawIfCurrent(gen, key, account, "", encoded)
+				return encoded, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			encoded := json.RawMessage(cf.JSON(M{"items": z, "complete": true, "warning": ""}))
+			s.cache.setRawIfCurrent(gen, key, account, "", encoded)
+			return encoded, nil
+		})
 }
 
 func (s *Server) verify(q *request) (any, error) {

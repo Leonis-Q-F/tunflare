@@ -10,7 +10,7 @@ import {
   useNavigate,
 } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { LayoutGroup, MotionConfig, motion } from 'motion/react'
+import { LayoutGroup, LazyMotion, MotionConfig, m } from 'motion/react'
 import { Toaster } from 'sonner'
 import {
   Building2,
@@ -51,15 +51,17 @@ import {
   useGet,
 } from './api'
 import { AuthForm } from './auth'
-import { CommandPalette } from './command-palette'
 import { CreateTunnel, Dashboard, listStatus } from './dashboard'
 import { ActionTip, Brand, Btn, Failure, Loading, Notice, health, tones } from './shared'
 import type { Account, Auth, Detail, Items, Profile, TunnelList, Zone } from './types'
 import { cn } from './lib/utils'
 import './style.css'
 
+const CommandPalette = lazy(() => import('./command-palette'))
 const Settings = lazy(() => import('./settings'))
 const TunnelDetail = lazy(() => import('./detail'))
+const loadMotionFeatures = () =>
+  import('@/components/ui/motion-features').then((res) => res.default)
 const system = matchMedia('(prefers-color-scheme: dark)')
 
 const statusDotClass: Record<string, string> = {
@@ -185,7 +187,7 @@ function SidebarNavLink({
         return (
           <>
             {active && (
-              <motion.span
+              <m.span
                 layoutId="sidebar-active-pill"
                 transition={springSnappy}
                 className="pointer-events-none absolute inset-0 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-solid)] shadow-[var(--specular),0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:bg-white/[0.08]"
@@ -249,47 +251,51 @@ function App() {
 
   if (!status)
     return (
-      <MotionConfig reducedMotion="user">
-        <TooltipProvider>
-          <div className="ambient-aura" />
-          <main className="relative z-10 flex min-h-dvh items-center justify-center px-4">
-            <div className="w-full max-w-md">
-              {auth.error ? <Failure error={auth.error} retry={auth.refetch} /> : <Loading />}
-            </div>
-          </main>
-        </TooltipProvider>
-      </MotionConfig>
+      <LazyMotion features={loadMotionFeatures} strict>
+        <MotionConfig reducedMotion="user">
+          <TooltipProvider>
+            <div className="ambient-aura" />
+            <main className="relative z-10 flex min-h-dvh items-center justify-center px-4">
+              <div className="w-full max-w-md">
+                {auth.error ? <Failure error={auth.error} retry={auth.refetch} /> : <Loading />}
+              </div>
+            </main>
+          </TooltipProvider>
+        </MotionConfig>
+      </LazyMotion>
     )
 
   return (
-    <MotionConfig reducedMotion="user">
-      <TooltipProvider>
-        <div className="ambient-aura" />
-        <Toaster
-          richColors
-          theme={dark ? 'dark' : 'light'}
-          position="bottom-center"
-          duration={2800}
-          visibleToasts={2}
-        />
-        {status.authenticated ? (
-          <Workspace
-            username={status.username}
-            dark={dark}
-            themeButton={themeButton}
-            onToggleTheme={toggleTheme}
+    <LazyMotion features={loadMotionFeatures} strict>
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider>
+          <div className="ambient-aura" />
+          <Toaster
+            richColors
+            theme={dark ? 'dark' : 'light'}
+            position="bottom-center"
+            duration={2800}
+            visibleToasts={2}
           />
-        ) : (
-          <>
-            <div className="fixed top-4 right-4 z-20">{themeButton}</div>
-            <Routes>
-              <Route path={path} element={<AuthForm key={path} status={status} />} />
-              <Route path="*" element={<Navigate to={path} replace />} />
-            </Routes>
-          </>
-        )}
-      </TooltipProvider>
-    </MotionConfig>
+          {status.authenticated ? (
+            <Workspace
+              username={status.username}
+              dark={dark}
+              themeButton={themeButton}
+              onToggleTheme={toggleTheme}
+            />
+          ) : (
+            <>
+              <div className="fixed top-4 right-4 z-20">{themeButton}</div>
+              <Routes>
+                <Route path={path} element={<AuthForm key={path} status={status} />} />
+                <Route path="*" element={<Navigate to={path} replace />} />
+              </Routes>
+            </>
+          )}
+        </TooltipProvider>
+      </MotionConfig>
+    </LazyMotion>
   )
 }
 
@@ -309,8 +315,21 @@ function Workspace({
   const [collapsed, collapse] = useState(false)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
+  const [cmdLoaded, setCmdLoaded] = useState(false)
   const [create, creating] = useState<{ profileId: string; base: string }>()
   const { run, busy } = useAction()
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdLoaded(true)
+        setCmdOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const profiles = useGet<Items<Profile>>(profilesPath)
   const profile = profiles.data?.items?.find((p) => p.is_active)
@@ -613,20 +632,27 @@ function Workspace({
         </main>
       </div>
 
-      <CommandPalette
-        open={cmdOpen}
-        onOpenChange={setCmdOpen}
-        tunnels={items}
-        accounts={choices}
-        currentAccount={account}
-        dark={dark}
-        canCreate={!!account}
-        onSwitchAccount={switchAccount}
-        onCreateTunnel={openCreate}
-        onRefresh={() => void refresh(true)}
-        onToggleTheme={onToggleTheme}
-        onPrefetchTunnel={prefetchTunnel}
-      />
+      {(cmdOpen || cmdLoaded) && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdOpen}
+            onOpenChange={(next) => {
+              if (next) setCmdLoaded(true)
+              setCmdOpen(next)
+            }}
+            tunnels={items}
+            accounts={choices}
+            currentAccount={account}
+            dark={dark}
+            canCreate={!!account}
+            onSwitchAccount={switchAccount}
+            onCreateTunnel={openCreate}
+            onRefresh={() => void refresh(true)}
+            onToggleTheme={onToggleTheme}
+            onPrefetchTunnel={prefetchTunnel}
+          />
+        </Suspense>
+      )}
 
       {create && <CreateTunnel {...create} close={() => creating(undefined)} />}
     </div>

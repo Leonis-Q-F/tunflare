@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -27,14 +27,14 @@ export function PageReveal({
   className?: string
 }) {
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: easeExpo }}
       className={cn('min-w-0', className)}
     >
       {children}
-    </motion.div>
+    </m.div>
   )
 }
 
@@ -46,7 +46,7 @@ export function StaggerGrid({
   className?: string
 }) {
   return (
-    <motion.div
+    <m.div
       initial="hidden"
       animate="visible"
       variants={{
@@ -56,7 +56,7 @@ export function StaggerGrid({
       className={className}
     >
       {children}
-    </motion.div>
+    </m.div>
   )
 }
 
@@ -68,7 +68,7 @@ export function StaggerCard({
   className?: string
 }) {
   return (
-    <motion.div
+    <m.div
       variants={{
         hidden: { opacity: 0, y: 10 },
         visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: easeExpo } },
@@ -78,7 +78,7 @@ export function StaggerCard({
       className={cn('min-w-0', className)}
     >
       {children}
-    </motion.div>
+    </m.div>
   )
 }
 
@@ -114,17 +114,17 @@ export function Disclosure({
           {title}
           {badge}
         </span>
-        <motion.span
+        <m.span
           animate={{ rotate: open ? 180 : 0 }}
           transition={{ duration: 0.2, ease: easeExpo }}
           className="text-muted-foreground"
         >
           <ChevronDown className="size-4" />
-        </motion.span>
+        </m.span>
       </button>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div
+          <m.div
             key="content"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -133,7 +133,7 @@ export function Disclosure({
             className="overflow-hidden"
           >
             <div className="border-t border-[var(--line)] p-4">{children}</div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

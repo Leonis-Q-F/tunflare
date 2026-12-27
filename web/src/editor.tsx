@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -464,7 +464,7 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
 
         {dnsConflict ? (
           <SheetBody ref={bodyRef} className="flex flex-col gap-4">
-            <motion.div
+            <m.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, ease: easeExpo }}
@@ -477,7 +477,7 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
                   我知道了
                 </Btn>
               </div>
-            </motion.div>
+            </m.div>
           </SheetBody>
         ) : conflict ? (
           <SheetBody ref={bodyRef}>
@@ -566,7 +566,7 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
             }}
           >
             <SheetBody ref={bodyRef} className="flex flex-col gap-4">
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.22, ease: easeExpo }}
@@ -593,7 +593,7 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
                   name="summary"
                   defaultValue={review.preview.diff.summary}
                 />
-              </motion.div>
+              </m.div>
             </SheetBody>
             <SheetFooter>
               <Btn disabled={busy} onClick={() => (direct ? close() : setReview(undefined))}>

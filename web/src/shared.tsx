@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { motion } from 'motion/react'
+import { m } from 'motion/react'
 import { AlertCircle, Check as CheckIcon, Inbox, RefreshCw } from 'lucide-react'
 import { Logo } from './art'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -289,7 +289,7 @@ export function Switch({
 export function Notice({ children, error }: { children: ReactNode; error?: boolean }) {
   if (!children) return null
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: easeExpo }}
@@ -298,7 +298,7 @@ export function Notice({ children, error }: { children: ReactNode; error?: boole
         <AlertCircle />
         <AlertDescription className="text-current">{children}</AlertDescription>
       </Alert>
-    </motion.div>
+    </m.div>
   )
 }
 

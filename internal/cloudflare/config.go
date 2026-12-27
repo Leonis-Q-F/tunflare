@@ -164,34 +164,50 @@ func (c *Client) ConfigFromTunnel(ctx context.Context, k Key, t M) (Config, erro
 		}
 		return out, nil
 	}
-	var wire map[string]json.RawMessage
-	if e := c.Do(ctx, "GET", k.Path()+"/configurations", nil, &wire); e != nil {
+	var raw any
+	if e := c.Do(ctx, "GET", k.Path()+"/configurations", nil, &raw); e != nil {
 		return out, e
 	}
-	if wire == nil {
+	if raw == nil {
 		return Config{Source: "cloudflare", Uninitialized: true}, nil
 	}
-	if v := wire["source"]; v != nil && json.Unmarshal(v, &out.Source) != nil {
-		return out, Upstream("配置来源无效")
+	wire := Obj(raw)
+	if wire == nil {
+		return out, Upstream("Cloudflare 数据格式错误")
 	}
-	if v := wire["version"]; v != nil && json.Unmarshal(v, &out.Version) != nil {
-		return out, Upstream("配置版本无效")
+	if v := wire["source"]; v != nil {
+		s, ok := v.(string)
+		if !ok {
+			return out, Upstream("配置来源无效")
+		}
+		out.Source = s
 	}
-	if v := wire["created_at"]; v != nil && json.Unmarshal(v, &out.Created) != nil {
-		return out, Upstream("配置时间无效")
+	if v := wire["version"]; v != nil {
+		n, ok := parseInt(v)
+		if !ok {
+			return out, Upstream("配置版本无效")
+		}
+		out.Version = &n
+	}
+	if v := wire["created_at"]; v != nil {
+		s, ok := v.(string)
+		if !ok {
+			return out, Upstream("配置时间无效")
+		}
+		out.Created = s
 	}
 	if out.Source != "local" && out.Source != "cloudflare" {
 		out.Source = "unknown"
 	}
-	if len(wire["config"]) == 0 {
+	cfgVal, hasConfig := wire["config"]
+	if !hasConfig {
 		out.MissingBody = true
 		return out, nil
 	}
-	x, e := Decode(wire["config"])
-	if e != nil || x != nil && Obj(x) == nil {
+	if cfgVal != nil && Obj(cfgVal) == nil {
 		return out, Upstream("远端配置无效")
 	}
-	out.Data = Obj(x)
+	out.Data = Obj(cfgVal)
 	return out, nil
 }
 

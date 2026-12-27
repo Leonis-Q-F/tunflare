@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -15,15 +16,15 @@ import (
 func (s *Server) state(k cf.Key, c cf.Config, client *cf.Client) (M, error) {
 	id := ""
 	if c.Writable() {
-		if _, e := s.db.Exec("DELETE FROM snapshots WHERE expires<=unixepoch()"); e != nil {
-			return nil, e
-		}
 		e := s.db.QueryRow("SELECT id FROM snapshots WHERE user_id=1 AND account_id=? AND tunnel_id=? AND version IS ? AND hash=? AND expires>unixepoch()+3600", k.Account, k.Tunnel, c.Version, c.Hash()).
 			Scan(&id)
 		if e == nil {
 			return c.View(k, id, client), nil
 		}
 		if !errors.Is(e, sql.ErrNoRows) {
+			return nil, e
+		}
+		if _, e := s.db.Exec("DELETE FROM snapshots WHERE expires<=unixepoch()"); e != nil {
 			return nil, e
 		}
 		id = "snap_" + rand.Text()
@@ -50,25 +51,23 @@ func (s *Server) readConfig(q *request) (any, error) {
 		return nil, e
 	}
 	key := profileScope(p) + "|config|" + q.key.Account + "|" + q.key.Tunnel
-	if !wantRefresh(q.Request) {
-		if cached, ok := s.cache.getRaw(key); ok {
-			return cached, nil
-		}
-	}
-	out, e := s.configState(q, c)
-	if e != nil {
-		return nil, e
-	}
-	s.cache.set(key, q.key.Account, q.key.Tunnel, out)
-	return out, nil
-}
-
-func (s *Server) configState(q *request, c *cf.Client) (any, error) {
-	live, e := c.Config(q.Context(), q.key)
-	if e != nil {
-		return nil, e
-	}
-	return s.state(q.key, live, c)
+	return s.cache.do(
+		q.Context(),
+		key,
+		wantRefresh(q.Request),
+		func(ctx context.Context, gen uint64) (json.RawMessage, error) {
+			live, err := c.Config(ctx, q.key)
+			if err != nil {
+				return nil, err
+			}
+			out, err := s.state(q.key, live, c)
+			if err != nil {
+				return nil, err
+			}
+			encoded := json.RawMessage(cf.JSON(out))
+			s.cache.setRawIfCurrent(gen, key, q.key.Account, q.key.Tunnel, encoded)
+			return encoded, nil
+		})
 }
 
 func (s *Server) restore(scope, encrypted, hash string, version *int) (cf.Config, error) {

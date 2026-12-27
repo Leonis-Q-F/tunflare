@@ -26,12 +26,15 @@ const (
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS admin_users(id INTEGER PRIMARY KEY CHECK(id=1),username TEXT NOT NULL,password_hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,user_id INTEGER REFERENCES admin_users(id),expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires);
 CREATE TABLE IF NOT EXISTS cf_credentials(id TEXT PRIMARY KEY,name TEXT,api_token TEXT,default_account_id TEXT,is_active INTEGER,created_at TEXT,updated_at TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS one_active ON cf_credentials(is_active) WHERE is_active=1;
 CREATE TABLE IF NOT EXISTS tunnel_runners(account_id TEXT,tunnel_id TEXT,mode TEXT,auto_start INTEGER,allow_duplicate INTEGER,token_source TEXT,tunnel_token TEXT,profile_id TEXT NOT NULL DEFAULT '',PRIMARY KEY(account_id,tunnel_id));
 ` + backupTable + `
+CREATE INDEX IF NOT EXISTS backup_lookup ON config_backups(account_id,tunnel_id,id DESC);
 CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,user_id INTEGER REFERENCES admin_users(id),account_id TEXT,tunnel_id TEXT,version INTEGER,hash TEXT,config_json TEXT,expires INTEGER);
 CREATE INDEX IF NOT EXISTS snap_lookup ON snapshots(user_id,account_id,tunnel_id,version,hash);
+CREATE INDEX IF NOT EXISTS snapshots_expires ON snapshots(expires);
 CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY,actor TEXT,action TEXT,resource_type TEXT,resource_id TEXT,detail TEXT,created_at TEXT);
 `
 )
@@ -63,7 +66,7 @@ func openDB(dir, key string) (*DB, error) {
 	u := url.URL{Scheme: "file", Path: path}
 	db, e := sql.Open(
 		"sqlite",
-		u.String()+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate",
+		u.String()+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_txlock=immediate",
 	)
 	if e != nil {
 		return nil, e
@@ -214,16 +217,25 @@ func (d *DB) profiles(q queryer) ([]Profile, error) {
 }
 
 func (d *DB) Profile(id string) (Profile, error) {
-	all, e := d.Profiles()
+	const cols = "SELECT id,name,api_token,coalesce(default_account_id,''),is_active,created_at,updated_at FROM cf_credentials"
+	query := cols + " WHERE is_active=1 LIMIT 1"
+	var args []any
+	if id != "" {
+		query = cols + " WHERE id=?"
+		args = []any{id}
+	}
+	var p Profile
+	err := d.QueryRow(query, args...).
+		Scan(&p.ID, &p.Name, &p.Token, &p.Account, &p.Active, &p.Created, &p.Updated)
+	if err != nil {
+		return Profile{}, err
+	}
+	val, e := d.Read("profile/"+p.ID, p.Token)
 	if e != nil {
 		return Profile{}, e
 	}
-	for _, p := range all {
-		if id == p.ID || id == "" && p.Active {
-			return p, nil
-		}
-	}
-	return Profile{}, sql.ErrNoRows
+	p.Token = val
+	return p, nil
 }
 
 func (d *DB) Save(p Profile) error {

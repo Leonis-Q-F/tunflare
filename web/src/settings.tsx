@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
-import { LayoutGroup, motion } from 'motion/react'
+import { LayoutGroup, m } from 'motion/react'
 import { KeyRound, Plus, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageReveal, easeExpo, springSnappy } from '@/components/ui/motion'
@@ -263,7 +263,7 @@ export default function Settings({ profiles }: { profiles: UseQueryResult<Items<
                 )}
               >
                 {active && (
-                  <motion.span
+                  <m.span
                     layoutId="settings-tab-pill"
                     transition={springSnappy}
                     className="pointer-events-none absolute inset-0 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-solid)] shadow-[var(--specular),0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:bg-white/[0.08]"
@@ -276,7 +276,7 @@ export default function Settings({ profiles }: { profiles: UseQueryResult<Items<
         </div>
       </LayoutGroup>
 
-      <motion.div
+      <m.div
         key={tab}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
@@ -437,7 +437,7 @@ export default function Settings({ profiles }: { profiles: UseQueryResult<Items<
         )}
 
         {tab === 'audit' && <Timeline limit={50} />}
-      </motion.div>
+      </m.div>
 
       {dialog && (
         <Modal

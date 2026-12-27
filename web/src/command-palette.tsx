@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Building2,
@@ -45,7 +44,7 @@ const dotTone: Record<string, string> = {
   neutral: 'bg-slate-400',
 }
 
-export function CommandPalette({
+export default function CommandPalette({
   open,
   onOpenChange,
   tunnels,
@@ -60,17 +59,6 @@ export function CommandPalette({
   onPrefetchTunnel,
 }: Props) {
   const navigate = useNavigate()
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onOpenChange])
 
   const pick = (fn: () => void) => {
     onOpenChange(false)
