@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Disclosure, easeExpo } from '@/components/ui/motion'
 import { ApiError, client, markFresh, refresh, useAction, useProfileApi } from './api'
-import { Btn, Choice, Notice, Switch, TextField, rawValue, value } from './shared'
 import { ConflictView, DiffView, Fields, conflictOf, handleWriteError } from './changes'
 import { DNSConflictBody, matchZone } from './dns'
 import { OriginFields, originPatch } from './origin'
-import type { Config, Conflict, Detail, DNSResult, Operation, Preview, Rule, Zone } from './types'
+import { Btn, Input, Notice, SelectField, Switch, TextField, rawValue, value } from './shared'
+import type { Config, Conflict, DNSResult, Detail, Operation, Preview, Rule, Zone } from './types'
 
 export type Target = 'add' | 'fallback' | Rule | { direct: Operation }
+
 type Props = {
   config: Config
   target: Target
@@ -19,6 +31,7 @@ type Props = {
   close: () => void
   reload: () => Promise<void>
 }
+
 const protocols = {
   'http://': 'HTTP',
   'https://': 'HTTPS',
@@ -26,9 +39,10 @@ const protocols = {
   'ssh://': 'SSH',
   'rdp://': 'RDP',
   'smb://': 'SMB',
-  'http_status:': 'HTTP 状态码',
+  'http_status:': '状态码',
   '': '自定义',
 }
+
 function validHost(name: string, publicName: boolean) {
   if (!name || /[\s/:@%?#\\*]/.test(name)) return false
   try {
@@ -42,6 +56,7 @@ function validHost(name: string, publicName: boolean) {
     return false
   }
 }
+
 function validService(service: string) {
   if (!/^https?:/i.test(service)) return true
   const authority = /^https?:\/\/([^/?#]+)/i.exec(service)?.[1]
@@ -53,6 +68,7 @@ function validService(service: string) {
     return false
   }
 }
+
 function Position({ operation, config }: { operation: Operation; config: Config }) {
   if (!('insert_at' in operation || operation.kind === 'reorder_rules')) return null
   const before =
@@ -65,26 +81,30 @@ function Position({ operation, config }: { operation: Operation; config: Config 
     operation.kind === 'reorder_rules'
       ? operation.order.map((i) => i + 1).join(' → ')
       : (operation.insert_at ?? 0) + 1
-  return before === after ? null : (
-    <div className="diff">
-      匹配顺序
-      <code className="before">
-        <b>原</b>
-        {before}
-      </code>
-      <code>
-        <b>新</b>
-        {after}
-      </code>
+  if (before === after) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="text-[12.5px] font-medium text-[var(--ink-2)]">匹配顺序</div>
+      <div className="overflow-hidden rounded-xl border border-[var(--line)] font-mono text-[12.5px]">
+        <div className="flex gap-3 bg-[var(--surface-subtle)] px-3 py-2 text-muted-foreground">
+          <span className="w-6 shrink-0 font-sans text-[11.5px]">原</span>
+          <span>{before}</span>
+        </div>
+        <div className="flex gap-3 bg-[var(--ok-bg)] px-3 py-2 text-[var(--ok)]">
+          <span className="w-6 shrink-0 font-sans text-[11.5px]">新</span>
+          <span>{after}</span>
+        </div>
+      </div>
     </div>
   )
 }
+
 function RuleChanges({ operation, preview }: { operation: Operation; preview: Preview }) {
   const before = preview.remote_config_redacted?.ingress ?? []
   const after = preview.proposed_config_redacted?.ingress ?? []
   switch (operation.kind) {
     case 'reorder_rules':
-      return <p>仅调整规则匹配优先级顺序。</p>
+      return <p className="text-[13px] text-muted-foreground">调整路由匹配顺序。</p>
     case 'initialize_empty':
       return <Fields before={null} after={after.at(-1)} />
     case 'update_catch_all':
@@ -95,27 +115,44 @@ function RuleChanges({ operation, preview }: { operation: Operation; preview: Pr
       return <Fields before={before[operation.index]} after={null} />
     case 'update_rule':
       return (
-        <Fields before={before[operation.index]} after={after[operation.insert_at ?? operation.index]} />
+        <Fields
+          before={before[operation.index]}
+          after={after[operation.insert_at ?? operation.index]}
+        />
       )
   }
 }
+
 export function Editor({ config, target, url, profileKey, zones, failed, close, reload }: Props) {
-  const api = useProfileApi()
+  const profileApi = useProfileApi()
   const direct = typeof target === 'object' && 'direct' in target ? target.direct : undefined
   const rule = typeof target === 'object' && 'index' in target ? target : undefined
   const fallback = target === 'fallback'
   const original = fallback ? config.catch_all : rule
+
   const [validation, setValidation] = useState('')
   const [zone, setZone] = useState('')
   const [host, setHost] = useState(rule?.hostname ?? '')
+  const [pathVal, setPathVal] = useState(rule?.path ?? '')
   const [autoDNS, setAutoDNS] = useState(true)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+
   const service = original?.service ?? ''
-  const scheme = service ? (Object.keys(protocols).find((p) => service.startsWith(p)) ?? '') : 'http://'
-  const [review, setReview] = useState<{ operation: Operation; preview: Preview; hostname: string }>()
+  const initialScheme = service
+    ? (Object.keys(protocols).find((p) => service.startsWith(p)) ?? '')
+    : 'http://'
+  const [scheme, setScheme] = useState(initialScheme)
+  const [position, setPosition] = useState(String(rule?.index ?? config.rules.length))
+
+  const [review, setReview] = useState<{
+    operation: Operation
+    preview: Preview
+    hostname: string
+  }>()
   const [conflict, block] = useState<Conflict>()
   const [dnsConflict, setDnsConflict] = useState<DNSResult>()
   const { run, busy } = useAction()
-  const panel = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
 
   const resolvedHost = (
     zone ? [host.trim() === '@' ? '' : host.trim(), zone].filter(Boolean).join('.') : host
@@ -129,9 +166,10 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
     operation,
     summary,
   })
+
   async function preview(operation: Operation, hostname = '') {
     try {
-      const data = await api<Preview>(url + '/config/preview', 'POST', body(operation, ''))
+      const data = await profileApi<Preview>(url + '/config/preview', 'POST', body(operation, ''))
       if (data.conflict) {
         block({ ...data, proposed_vs_remote_diff: data.proposed_vs_remote_diff ?? data.diff })
         return
@@ -145,26 +183,28 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
       block(conflictOf(err))
     }
   }
+
   const initial = useRef(() => direct && void run(() => preview(direct)))
   useEffect(() => {
     initial.current()
   }, [])
+
   useEffect(() => {
-    panel.current?.scrollTo(0, 0)
+    bodyRef.current?.scrollTo(0, 0)
   }, [review, conflict, dnsConflict])
-  function edit(f: FormData): Operation {
-    const nextService = value(f, 'scheme') + rawValue(f, 'address')
+
+  function buildOperation(f: FormData): Operation {
+    const nextService = scheme + rawValue(f, 'address')
     const patch = {
       ...(nextService === service ? {} : { service: nextService.trim() }),
       ...originPatch(f, original?.origin_request),
     }
     if (fallback) return { kind: 'update_catch_all', catch_all: patch }
-    const insert_at = Number(value(f, 'position'))
-    const path = rawValue(f, 'path')
+    const insert_at = Number(position)
     const data = {
       ...patch,
       ...(resolvedHost === rule?.hostname ? {} : { hostname: resolvedHost }),
-      ...(path === (rule?.path ?? '') ? {} : { path }),
+      ...(pathVal === (rule?.path ?? '') ? {} : { path: pathVal }),
     }
     return rule
       ? {
@@ -175,50 +215,58 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
         }
       : { kind: 'add_rule', rule: data, insert_at }
   }
+
   function title() {
     if (dnsConflict) return 'DNS 记录冲突'
     if (conflict) return '配置版本冲突'
     if (review || direct) return '确认变更'
-    if (fallback) return '编辑兜底规则'
-    return rule ? '编辑转发规则' : '新增转发规则'
+    if (fallback) return '编辑默认响应'
+    return rule ? '编辑路由' : '新增路由'
   }
+
   const op = review?.operation
   const shouldConfigureDNS =
     !fallback &&
     autoDNS &&
     !!review?.hostname &&
     (op?.kind === 'add_rule' || op?.kind === 'update_rule')
+  const showPathUpfront = !fallback && !!rule?.path
+
   return (
-    <Dialog
+    <Sheet
       open
       onOpenChange={(v) => {
         if (!v && !busy) close()
       }}
     >
-      <DialogContent
-        className="drawer"
-        ref={panel}
+      <SheetContent
         onInteractOutside={(e) => e.preventDefault()}
         showCloseButton={!busy}
+        className="flex flex-col"
       >
-        <header>
-          <DialogTitle>{title()}</DialogTitle>
-          <DialogDescription>
+        <SheetHeader>
+          <SheetTitle>{title()}</SheetTitle>
+          <SheetDescription>
             {config.version === null ? '配置待初始化' : '当前版本 v' + config.version}
-          </DialogDescription>
-        </header>
+          </SheetDescription>
+        </SheetHeader>
+
         {!direct && (
           <form
             hidden={!!review || !!conflict || !!dnsConflict}
+            className="flex min-h-0 flex-1 flex-col"
             onSubmit={(e) => {
               e.preventDefault()
               const f = new FormData(e.currentTarget)
-              const op = edit(f)
+              const nextOp = buildOperation(f)
               setValidation('')
-              if ('rule' in op) {
-                const hostname = op.rule.hostname ?? rule?.hostname ?? ''
-                const path = op.rule.path ?? rule?.path ?? ''
-                if (op.rule.hostname !== undefined && !validHost(hostname.replace(/^[*][.]/, ''), true))
+              if ('rule' in nextOp) {
+                const hostname = nextOp.rule.hostname ?? rule?.hostname ?? ''
+                const path = nextOp.rule.path ?? rule?.path ?? ''
+                if (
+                  nextOp.rule.hostname !== undefined &&
+                  !validHost(hostname.replace(/^[*][.]/, ''), true)
+                )
                   return setValidation('请输入完整域名或通配符域名，例如 *.example.com。')
                 if (
                   config.rules.some(
@@ -228,164 +276,211 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
                       r.path === path,
                   )
                 )
-                  return setValidation('已存在相同域名和路径的规则。')
+                  return setValidation('已存在相同域名和路径的路由。')
               }
               const changed =
-                'rule' in op
-                  ? op.rule.service
-                  : op.kind === 'update_catch_all'
-                    ? op.catch_all.service
+                'rule' in nextOp
+                  ? nextOp.rule.service
+                  : nextOp.kind === 'update_catch_all'
+                    ? nextOp.catch_all.service
                     : undefined
               if (changed !== undefined) {
                 if (!validService(changed))
                   return setValidation('请输入有效的 HTTP 或 HTTPS 主机和端口（1–65535）。')
                 const address = value(f, 'address')
-                if (!address || (value(f, 'scheme') && address.includes('://')))
+                if (!address || (scheme && address.includes('://')))
                   return setValidation('请在左侧选择协议，并在右侧填写地址。')
-                if (value(f, 'scheme') === 'http_status:' && !/^[1-5][0-9]{2}$/.test(address))
+                if (scheme === 'http_status:' && !/^[1-5][0-9]{2}$/.test(address))
                   return setValidation('请填写有效的 HTTP 状态码。')
               }
-              const targetHost = 'rule' in op ? (op.rule.hostname ?? rule?.hostname ?? '') : ''
-              void run(() => preview(op, targetHost))
+              const targetHost = 'rule' in nextOp ? (nextOp.rule.hostname ?? rule?.hostname ?? '') : ''
+              void run(() => preview(nextOp, targetHost))
             }}
-            onInvalid={(e) => {
-              const more = (e.target as HTMLElement).closest('details')
-              if (more) more.open = true
-            }}
+            onInvalid={() => setAdvancedOpen(true)}
           >
-            <div className="inside stack">
+            <SheetBody ref={bodyRef} className="flex flex-col gap-4">
               {original && JSON.stringify(original).includes('[REDACTED]') && (
-                <Notice>部分敏感字段已隐藏，保持未修改将沿用原有配置。</Notice>
+                <Notice>部分敏感字段已隐藏，保持未修改将沿用原配置。</Notice>
               )}
-              {failed && <Notice>最近一次源站检测异常，请确认目标地址与端口可达。</Notice>}
+              {failed && <Notice>最近一次连通性探测异常，请确认目标地址与端口可达。</Notice>}
+
               {!fallback && (
                 <>
-                  {zones.length > 0 && (
-                    <Choice
-                      label="授权域名"
-                      options={{
-                        '': '手动输入完整域名',
-                        ...Object.fromEntries(zones.map((z) => [z.name, '使用 ' + z.name])),
-                      }}
-                      value={zone}
-                      onChange={(e) => {
-                        const next = e.target.value
-                        const full = [host, zone].filter(Boolean).join('.')
-                        setZone(next)
-                        setHost(
-                          !next
-                            ? full
-                            : full.endsWith('.' + next)
-                              ? full.slice(0, -next.length - 1)
-                              : '',
-                        )
-                      }}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="cf-rule-host"
+                        className="text-[12.5px] font-medium text-[var(--ink-2)]"
+                      >
+                        {zone ? '子域名' : '公网域名'}
+                      </label>
+                      {zones.length > 0 && (
+                        <SelectField
+                          label="域名后缀"
+                          className="w-[152px]"
+                          options={{
+                            '': '手动输入完整域名',
+                            ...Object.fromEntries(zones.map((z) => [z.name, '.' + z.name])),
+                          }}
+                          value={zone}
+                          onValueChange={(next) => {
+                            const full = [host, zone].filter(Boolean).join('.')
+                            setZone(next)
+                            setHost(
+                              !next
+                                ? full
+                                : full.endsWith('.' + next)
+                                  ? full.slice(0, -next.length - 1)
+                                  : '',
+                            )
+                          }}
+                        />
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        id="cf-rule-host"
+                        required={!zone && !pathVal}
+                        placeholder={zone ? 'app、* 或留空表示根域名' : 'app.example.com'}
+                        className="font-mono"
+                        value={host}
+                        maxLength={253}
+                        onChange={(e) => setHost(e.target.value)}
+                      />
+                      {zone && (
+                        <span className="shrink-0 rounded-[10px] border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-[12.5px] text-muted-foreground">
+                          .{zone}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {showPathUpfront && (
+                    <TextField
+                      label="路径"
+                      className="font-mono"
+                      value={pathVal}
+                      onChange={(e) => setPathVal(e.target.value)}
+                      placeholder="留空匹配全部路径"
                     />
                   )}
-                  <TextField
-                    label={zone ? '子域名（.' + zone + '，留空为根域名）' : '公网域名'}
-                    required={!zone && !rule?.path}
-                    placeholder={zone ? 'app 或 *' : 'app.example.com 或 *.example.com'}
-                    value={host}
-                    maxLength={253}
-                    onChange={(e) => setHost(e.target.value)}
-                  />
-                  <Switch
-                    checked={autoDNS}
-                    onChange={setAutoDNS}
-                    label="自动配置 DNS"
-                    description={
-                      !autoDNS
-                        ? '仅更新转发规则，不修改 Cloudflare DNS 记录。'
-                        : !resolvedHost
-                          ? '保存规则时自动为该域名创建代理 CNAME。'
-                          : matchedZone
-                            ? `保存后自动在 ${matchedZone.name} 下创建代理 CNAME。`
-                            : zones.length > 0
-                              ? '当前域名不在已授权域名区中，保存时仅尝试核对。'
-                              : '保存规则时自动核对并创建代理 CNAME。'
-                    }
-                  />
-                  <TextField
-                    label="路径（可选）"
-                    name="path"
-                    defaultValue={rule?.path}
-                    placeholder="留空匹配全部路径"
-                  />
                 </>
               )}
-              <div>
-                <div className="row flex-nowrap">
-                  <Choice label="源站协议" name="scheme" defaultValue={scheme} options={protocols} />
-                  <div className="grow">
-                    <TextField
-                      label="源站地址"
-                      name="address"
-                      required
-                      defaultValue={service.slice(scheme.length)}
-                      placeholder="192.168.1.20:8080"
-                    />
-                  </div>
+
+              <div className="flex items-end gap-2">
+                <SelectField
+                  showLabel
+                  label="协议"
+                  value={scheme}
+                  options={protocols}
+                  className="w-[110px] shrink-0"
+                  onValueChange={setScheme}
+                />
+                <div className="min-w-0 flex-1">
+                  <TextField
+                    label="目标服务"
+                    name="address"
+                    required
+                    className="font-mono"
+                    defaultValue={service.slice(initialScheme.length)}
+                    placeholder={
+                      scheme === 'http_status:' ? '404' : '127.0.0.1:8080'
+                    }
+                  />
                 </div>
-                <p>填写内网服务地址与端口，或选择「HTTP 状态码」返回固定响应。</p>
               </div>
-              <details>
-                <summary>高级设置</summary>
-                <div className="stack">
+
+              {!fallback && (
+                <Switch
+                  checked={autoDNS}
+                  onChange={setAutoDNS}
+                  label="自动配置 DNS"
+                  description={
+                    !autoDNS
+                      ? '仅更新路由，不修改 DNS 记录。'
+                      : matchedZone
+                        ? `保存后自动在 ${matchedZone.name} 下创建代理 CNAME。`
+                        : '保存后自动核对并创建代理 CNAME。'
+                  }
+                />
+              )}
+
+              <Disclosure title="高级设置" open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                <div className="flex flex-col gap-3.5">
                   {!fallback && (
-                    <label className="field">
-                      匹配顺序
-                      <Choice
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <SelectField
+                        showLabel
                         label="匹配顺序"
-                        name="position"
-                        defaultValue={rule?.index ?? config.rules.length}
+                        value={position}
+                        onValueChange={setPosition}
                         options={Object.fromEntries(
                           Array.from({ length: config.rules.length + (rule ? 0 : 1) }, (_, i) => [
-                            i,
+                            String(i),
                             '第 ' + (i + 1) + ' 条',
                           ]),
                         )}
                       />
-                    </label>
+                      {!showPathUpfront && (
+                        <TextField
+                          label="路径匹配（可选）"
+                          className="font-mono"
+                          value={pathVal}
+                          onChange={(e) => setPathVal(e.target.value)}
+                          placeholder="/api/*"
+                        />
+                      )}
+                    </div>
                   )}
                   <OriginFields origin={original?.origin_request} probe={false} />
                 </div>
-              </details>
+              </Disclosure>
+
               <Notice>{original?.origin_request?.raw_duration_warnings?.join(' ')}</Notice>
               <Notice error>{validation}</Notice>
-            </div>
-            <footer>
+            </SheetBody>
+
+            <SheetFooter>
               {rule && (
                 <Btn
                   variant="ghost"
-                  className="mr-auto"
+                  className="mr-auto text-destructive hover:bg-[var(--bad-bg)] hover:text-[var(--bad)]"
                   disabled={busy}
                   onClick={() => void run(() => preview({ kind: 'delete_rule', index: rule.index }))}
                 >
-                  删除规则
+                  <Trash2 className="size-3.5" />
+                  <span>删除</span>
                 </Btn>
               )}
               <Btn onClick={close} disabled={busy}>
                 取消
               </Btn>
               <Btn primary type="submit" disabled={busy}>
-                下一步
+                预览变更
               </Btn>
-            </footer>
+            </SheetFooter>
           </form>
         )}
+
         {dnsConflict ? (
-          <div className="inside stack">
-            <Notice>转发规则已保存到 Cloudflare，但该域名的 DNS 自动配置遇到冲突。</Notice>
-            <DNSConflictBody result={dnsConflict} />
-            <div className="row justify-end mt-2">
-              <Btn primary onClick={close}>
-                我知道了
-              </Btn>
-            </div>
-          </div>
+          <SheetBody ref={bodyRef} className="flex flex-col gap-4">
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: easeExpo }}
+              className="flex flex-col gap-4"
+            >
+              <Notice>路由已保存，但该域名的 DNS 自动配置遇到冲突。</Notice>
+              <DNSConflictBody result={dnsConflict} />
+              <div className="flex justify-end pt-2">
+                <Btn primary onClick={close}>
+                  我知道了
+                </Btn>
+              </div>
+            </motion.div>
+          </SheetBody>
         ) : conflict ? (
-          <div className="inside">
+          <SheetBody ref={bodyRef}>
             <ConflictView
               data={conflict}
               reload={async () => {
@@ -393,15 +488,16 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
                 close()
               }}
             />
-          </div>
+          </SheetBody>
         ) : review ? (
           <form
+            className="flex min-h-0 flex-1 flex-col"
             onSubmit={(e) => {
               e.preventDefault()
               const f = new FormData(e.currentTarget)
               void run(async () => {
                 try {
-                  const result = await api<{ new_config_state?: Config; warnings: string[] }>(
+                  const result = await profileApi<{ new_config_state?: Config; warnings: string[] }>(
                     url + '/config',
                     'PUT',
                     body(review.operation, value(f, 'summary')),
@@ -421,11 +517,15 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
 
                   if (shouldConfigureDNS) {
                     try {
-                      const dnsRes = await api<{ created: boolean }>(url + '/dns/cname', 'POST', {
-                        hostname: review.hostname,
-                      })
+                      const dnsRes = await profileApi<{ created: boolean }>(
+                        url + '/dns/cname',
+                        'POST',
+                        { hostname: review.hostname },
+                      )
                       toast.success(
-                        dnsRes.created ? '规则已生效，DNS 代理 CNAME 已自动配置' : '规则已生效，DNS 解析已就绪',
+                        dnsRes.created
+                          ? '路由已生效，代理 CNAME 已自动配置'
+                          : '路由已生效，DNS 解析已就绪',
                       )
                     } catch (dnsErr) {
                       markFresh(url + '/dns/check')
@@ -446,12 +546,12 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
                         return
                       }
                       toast.warning(
-                        '规则已保存，但未能自动配置 DNS：' +
+                        '路由已保存，但未能自动配置 DNS：' +
                           (dnsErr instanceof Error ? dnsErr.message : '请手动检查'),
                       )
                     }
                   } else {
-                    toast.success('配置已保存，原配置已备份')
+                    toast.success('配置已保存并自动备份')
                   }
 
                   markFresh(url + '/dns/check')
@@ -465,46 +565,57 @@ export function Editor({ config, target, url, profileKey, zones, failed, close, 
               })
             }}
           >
-            <div className="inside stack">
-              <Notice>{review.preview.warnings?.join(' ')}</Notice>
-              {op?.kind === 'delete_rule' && (
-                <Notice error>
-                  即将删除 {rule?.hostname}
-                  {rule?.path} 的转发规则。
-                </Notice>
-              )}
-              <Position operation={review.operation} config={config} />
-              <DiffView diff={review.preview.diff}>
-                {review.preview.proposed_config_redacted?.ingress && <RuleChanges {...review} />}
-              </DiffView>
-              <div className="note">
-                {shouldConfigureDNS
-                  ? `保存前自动备份当前配置；生效后将为 ${review.hostname} 自动核对并创建代理 CNAME。`
-                  : '保存前自动备份当前配置，其余规则保持不变。'}
-              </div>
-              <TextField label="变更摘要" name="summary" defaultValue={review.preview.diff.summary} />
-            </div>
-            <footer>
+            <SheetBody ref={bodyRef} className="flex flex-col gap-4">
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: easeExpo }}
+                className="flex flex-col gap-4"
+              >
+                <Notice>{review.preview.warnings?.join(' ')}</Notice>
+                {op?.kind === 'delete_rule' && (
+                  <Notice error>
+                    即将删除 {rule?.hostname}
+                    {rule?.path} 的路由。
+                  </Notice>
+                )}
+                <Position operation={review.operation} config={config} />
+                <DiffView diff={review.preview.diff}>
+                  {review.preview.proposed_config_redacted?.ingress && <RuleChanges {...review} />}
+                </DiffView>
+                <div className="rounded-xl border border-[var(--accent-ring)] bg-[var(--accent-soft)] px-4 py-3 text-[12.5px] leading-relaxed text-foreground">
+                  {shouldConfigureDNS
+                    ? `保存前自动备份当前版本；生效后将为 ${review.hostname} 自动创建代理 CNAME。`
+                    : '保存前自动备份当前版本，其余路由保持不变。'}
+                </div>
+                <TextField
+                  label="变更备注"
+                  name="summary"
+                  defaultValue={review.preview.diff.summary}
+                />
+              </motion.div>
+            </SheetBody>
+            <SheetFooter>
               <Btn disabled={busy} onClick={() => (direct ? close() : setReview(undefined))}>
                 {direct ? '取消' : '返回编辑'}
               </Btn>
               <Btn primary danger={op?.kind === 'delete_rule'} disabled={busy} type="submit">
                 确认并保存
               </Btn>
-            </footer>
+            </SheetFooter>
           </form>
         ) : (
           direct && (
-            <div className="inside">
+            <SheetBody className="flex items-center justify-center">
               {busy ? (
-                '正在加载变更预览…'
+                <span className="text-[13px] text-muted-foreground">正在加载变更预览…</span>
               ) : (
                 <Btn onClick={() => void run(() => preview(direct))}>重试</Btn>
               )}
-            </div>
+            </SheetBody>
           )
         )}
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   )
 }

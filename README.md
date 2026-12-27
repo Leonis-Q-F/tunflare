@@ -15,12 +15,12 @@ A self-hosted Docker panel for managing remotely configured Cloudflare Tunnels a
 
 Select a credential and account to inspect tunnels, connections and zones. The default `manage_only` mode leaves existing connectors on their hosts and never starts a local connector.
 
-- **Ingress rules.** Edit individual fields on remote tunnels. The panel preserves unknown JSON fields, explicit zero values and the final catch-all. Rule order changes only when you move a rule. Locally managed tunnels are read-only.
+- **Ingress rules & inline DNS.** Edit individual fields on remote tunnels in a floating slide-over sheet. The panel preserves unknown JSON fields, explicit zero values and the final catch-all. Rule order changes only when you move a rule. Locally managed tunnels are read-only. Each route displays live DNS status and can automatically create a proxied CNAME on save, blocking with `409 DNS_CONFLICT` if conflicting records exist.
 - **Conflict detection and rollback.** Before writing, the panel refetches the configuration and compares its version and canonical JSON SHA-256 hash with the editing baseline. A mismatch returns `409 CONFIG_CONFLICT` with the remote changes and a comparison against your proposal. Reload and reapply your changes. Each write or rollback first saves the previous configuration in SQLite.
-- **Permissions and DNS.** Check read and write access in one pass. Inspect all records for a hostname and create a proxied CNAME only on request. Conflicts return `409 DNS_CONFLICT` with record details.
-- **Local connectors.** In `manage_and_run` mode, the panel checks active remote connections before launch. Unknown status blocks startup. An active connector requires explicit confirmation or an enabled high-availability replica setting. Follow redacted logs over Server-Sent Events (SSE).
-- **Origin probes.** Check HTTP, HTTPS and TCP connectivity from the panel container with address checks to mitigate SSRF. Loopback refers to the container itself.
-- **Deployment.** A single image per platform includes the UI, server and connector for `linux/amd64` or `linux/arm64`.
+- **Permissions and DNS inspection.** Check read and write access in one pass. Inspect all DNS records for any hostname and create a proxied CNAME only when no conflict exists.
+- **Local connectors.** In `manage_only` mode, local process controls and log terminals remain hidden while remote active connections stay visible. Enabling `manage_and_run` checks active remote connections before launch, blocks startup when status is unknown, and requires explicit confirmation or high-availability replica mode when remote connectors are active. Follow redacted logs over Server-Sent Events (SSE).
+- **Origin probes.** Run per-route, batch or custom-target HTTP, HTTPS and TCP connectivity checks from the panel container with address checks to mitigate SSRF. Loopback refers to the container itself.
+- **Interface & deployment.** Built with React 19, Tailwind CSS, shadcn/ui (Radix UI), Motion and `cmdk`, featuring light/dark themes and a global `⌘K` / `Ctrl+K` command palette. A single Docker image per platform includes the UI, server and connector for `linux/amd64` or `linux/arm64`.
 
 ## Screenshots
 
@@ -63,7 +63,7 @@ docker compose ps
 docker compose exec panel cat /data/setup.token
 ```
 
-Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **凭据与安全设置**, activate it and select **验证权限**.
+Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **设置 → API 凭据**, activate it and select **验证权限**.
 
 **Unattended bootstrap.** Before the first start, copy [.env.example](.env.example) to `.env`, run `chmod 600 .env` and set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
 

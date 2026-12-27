@@ -5,7 +5,7 @@
 ## 技术栈
 
 - 后端：Go（标准库 `net/http` 路由 + 纯 Go SQLite `modernc.org/sqlite`，零 CGO 便于 `linux/amd64` 与 `linux/arm64` 多架构构建）
-- 前端：React + TypeScript + Vite + Tailwind CSS + shadcn/ui，构建产物内嵌至 Go 二进制
+- 前端：React + TypeScript + Vite + Tailwind CSS + shadcn/ui（Radix UI）+ Motion + cmdk，构建产物内嵌至 Go 二进制
 - 容器：单 Docker 容器，内置官方 `cloudflared` 二进制，持久化数据挂载 `/data`（SQLite 数据库、`master.key`、备份等），支持 `linux/amd64` 与 `linux/arm64`
 
 ## 编码规范（强制执行）

@@ -2,7 +2,16 @@ import { useContext, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import { ProfileScope, useProfileApi, ApiError, markFresh, useAction } from './api'
+import { Card } from '@/components/ui/card'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { ApiError, ProfileScope, markFresh, useAction, useProfileApi } from './api'
 import { Btn, Modal, Notice, Tag } from './shared'
 import type { DNSRecord, DNSResult, Zone } from './types'
 
@@ -29,7 +38,10 @@ export function matchZone(hostname: string, zones: Zone[]) {
   for (const z of zones) {
     if (z.status !== 'active') continue
     const suffix = z.name.trim().replace(/\.$/, '').toLowerCase()
-    if ((clean === suffix || clean.endsWith('.' + suffix)) && (!best || suffix.length > best.name.length))
+    if (
+      (clean === suffix || clean.endsWith('.' + suffix)) &&
+      (!best || suffix.length > best.name.length)
+    )
       best = z
   }
   return best
@@ -37,7 +49,7 @@ export function matchZone(hostname: string, zones: Zone[]) {
 
 export function useRuleDNS(url: string, hostnames: string[]) {
   const profileKey = useContext(ProfileScope)
-  const api = useProfileApi()
+  const profileApi = useProfileApi()
   const unique = useMemo(
     () => [...new Set(hostnames.map((h) => h.trim()).filter((h) => h && h !== '*'))],
     [hostnames],
@@ -47,7 +59,12 @@ export function useRuleDNS(url: string, hostnames: string[]) {
   const query = useQuery({
     queryKey: [path, profileKey, keyStr],
     queryFn: ({ signal }) =>
-      api<{ target_cname: string; results: DNSResult[] }>(path, 'POST', { hostnames: unique }, signal),
+      profileApi<{ target_cname: string; results: DNSResult[] }>(
+        path,
+        'POST',
+        { hostnames: unique },
+        signal,
+      ),
     enabled: unique.length > 0,
     staleTime: 60_000,
   })
@@ -74,38 +91,44 @@ export function useRuleDNS(url: string, hostnames: string[]) {
 export function DNSRecordsTable({ records }: { records?: DNSRecord[] }) {
   if (!records?.length) return null
   return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
+    <Card className="overflow-hidden">
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
             {['类型', '名称', '内容', '代理', 'TTL'].map((k) => (
-              <th key={k}>{k}</th>
+              <TableHead key={k}>{k}</TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {records.map((x) => (
-            <tr key={x.id}>
-              <td>{x.type}</td>
-              <td>
-                <code>{x.name}</code>
-              </td>
-              <td>
-                <code>{x.content}</code>
-              </td>
-              <td>{x.proxied ? '已代理' : '未代理'}</td>
-              <td>{x.ttl}</td>
-            </tr>
+            <TableRow key={x.id}>
+              <TableCell>
+                <span className="rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-[11.5px] font-semibold">
+                  {x.type}
+                </span>
+              </TableCell>
+              <TableCell>
+                <code className="font-mono text-[12.5px]">{x.name}</code>
+              </TableCell>
+              <TableCell>
+                <code className="font-mono text-[12.5px]">{x.content}</code>
+              </TableCell>
+              <TableCell>
+                <Tag tone={x.proxied ? 'good' : 'neutral'}>{x.proxied ? '已代理' : '未代理'}</Tag>
+              </TableCell>
+              <TableCell className="font-mono text-[12.5px] text-muted-foreground">{x.ttl}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+    </Card>
   )
 }
 
 export function DNSConflictBody({ result }: { result: DNSResult }) {
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-3">
       <Notice error>
         {result.status === 'unproxied_match'
           ? '已存在指向当前隧道的 CNAME 记录，但未开启代理，请在 Cloudflare DNS 中启用代理。'
@@ -131,13 +154,14 @@ export function DNSModal({
   onUpdated: () => Promise<unknown>
   close: () => void
 }) {
-  const api = useProfileApi()
+  const profileApi = useProfileApi()
   const { busy, run } = useAction()
   const [current, setCurrent] = useState(item)
   const bad = isDnsConflict(current.status)
+
   async function create() {
     try {
-      const res = await api<{ created: boolean }>(url + '/dns/cname', 'POST', {
+      const res = await profileApi<{ created: boolean }>(url + '/dns/cname', 'POST', {
         hostname: current.hostname,
         zone_id: current.zone_id,
       })
@@ -154,17 +178,20 @@ export function DNSModal({
       })
     }
   }
+
   return (
     <Modal wide title={'DNS 配置 · ' + current.hostname} close={close} busy={busy}>
-      <div className="stack">
-        <div className="row">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
           <Tag tone={bad ? 'bad' : current.status === 'matched' ? 'good' : 'warn'}>
             {dnsLabels[current.status]}
           </Tag>
-          {current.zone_name && <span className="muted">所属域名区：{current.zone_name}</span>}
+          {current.zone_name && (
+            <span className="text-muted-foreground">所属域名区：{current.zone_name}</span>
+          )}
           {targetCname && (
-            <span className="muted">
-              目标：<code>{targetCname}</code>
+            <span className="text-muted-foreground">
+              目标：<code className="font-mono text-foreground">{targetCname}</code>
             </span>
           )}
         </div>
@@ -172,11 +199,11 @@ export function DNSModal({
           <DNSConflictBody result={current} />
         ) : (
           <>
-            <p>{current.message}</p>
+            {current.message && <p className="text-[13px] text-muted-foreground">{current.message}</p>}
             <DNSRecordsTable records={current.records} />
           </>
         )}
-        <div className="row justify-end">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Btn
             disabled={busy}
             onClick={() =>
@@ -187,7 +214,7 @@ export function DNSModal({
             }
           >
             <RefreshCw />
-            重新检测
+            <span>重新检测</span>
           </Btn>
           {!readonly && !bad && current.can_create_cname && (
             <Btn primary disabled={busy} onClick={() => void run(create)}>

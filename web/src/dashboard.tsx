@@ -1,25 +1,35 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Activity, Box, ChevronRight, KeyRound, Plus, RefreshCw, Server, Trash2 } from 'lucide-react'
+import { ChevronRight, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Card } from '@/components/ui/card'
+import { PageReveal } from '@/components/ui/motion'
 import {
-  api,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
   ApiError,
+  api,
   encode,
   markFresh,
   prefetchGet,
   refresh,
   retryProfiles,
-  useProfileApi,
   useAction,
   useGet,
+  useProfileApi,
 } from './api'
 import {
+  ActionTip,
   Blank,
   Btn,
   Check,
-  Choice,
   Failure,
   Health,
   Input,
@@ -29,18 +39,18 @@ import {
   Notice,
   Panel,
   RunnerTag,
+  SelectField,
   Tag,
   TextField,
   date,
+  displaySource,
   health,
   modes,
-  displaySource,
   sourceLabel,
   sources,
-  tones,
   value,
 } from './shared'
-import type { Account, Audit, Detail, Info, Items, Profile, Tunnel, TunnelList } from './types'
+import type { Account, Audit, Detail, Items, Tunnel, TunnelList } from './types'
 
 export function CreateTunnel({
   base,
@@ -51,18 +61,20 @@ export function CreateTunnel({
   profileId: string
   close: () => void
 }) {
-  const [local, setLocal] = useState(false)
+  const [mode, setMode] = useState<'manage_only' | 'manage_and_run'>('manage_only')
   const { run, busy } = useAction()
   const navigate = useNavigate()
+  const local = mode === 'manage_and_run'
+
   return (
     <Modal
       title="新建隧道"
       close={close}
       busy={busy}
-      description="创建由 Cloudflare 托管的隧道，可按需在本机运行连接器。"
+      description="创建由 Cloudflare 托管的隧道。"
     >
       <form
-        className="stack"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           const f = new FormData(e.currentTarget)
@@ -76,7 +88,7 @@ export function CreateTunnel({
               'POST',
               {
                 name: value(f, 'name'),
-                mode: local ? 'manage_and_run' : 'manage_only',
+                mode,
                 auto_start: f.has('auto'),
                 save_tunnel_token: local,
               },
@@ -92,32 +104,43 @@ export function CreateTunnel({
         }}
       >
         <TextField label="隧道名称" required name="name" placeholder="nas-prod" />
-        <Choice
+        <SelectField
+          showLabel
           label="运行模式"
+          value={mode}
           options={modes}
-          onChange={(e) => setLocal(e.target.value === 'manage_and_run')}
+          onValueChange={(next) => setMode(next as 'manage_only' | 'manage_and_run')}
         />
         {local && (
-          <>
-            <p>创建时自动保存该隧道的连接令牌。</p>
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] p-3.5">
+            <p className="text-[12.5px] text-muted-foreground">创建时自动保存该隧道的连接令牌。</p>
             <Check name="auto">容器启动时自动运行</Check>
-          </>
+          </div>
         )}
-        <Btn type="submit" primary disabled={busy}>
-          创建隧道
-        </Btn>
+        <div className="mt-1 flex justify-end gap-2">
+          <Btn onClick={close} disabled={busy}>
+            取消
+          </Btn>
+          <Btn type="submit" primary disabled={busy}>
+            创建隧道
+          </Btn>
+        </div>
       </form>
     </Modal>
   )
 }
+
 function DeleteTunnel({ tunnel, base, close }: { tunnel: Tunnel; base: string; close: () => void }) {
-  const api = useProfileApi()
-  const [cleanup, set] = useState(false)
+  const profileApi = useProfileApi()
+  const [cleanup, setCleanup] = useState(false)
   const { run, busy } = useAction()
+
   return (
     <Modal title="删除隧道" close={close} busy={busy}>
-      <strong>{tunnel.name}</strong>
-      <code>{tunnel.id}</code>
+      <div className="flex flex-col gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3">
+        <strong className="text-[14px] font-semibold text-foreground">{tunnel.name}</strong>
+        <code className="font-mono text-[12px] text-muted-foreground">{tunnel.id}</code>
+      </div>
       <Notice error>
         删除后无法恢复，并将同时停止本机连接器。
         {tunnel.connections_unknown
@@ -125,37 +148,47 @@ function DeleteTunnel({ tunnel, base, close }: { tunnel: Tunnel; base: string; c
           : tunnel.active_connection_count > 0 &&
             '当前有 ' + tunnel.active_connection_count + ' 个活跃连接，删除会中断服务。'}
       </Notice>
-      <Check checked={cleanup} onChange={(e) => set(e.target.checked)}>
+      <Check checked={cleanup} onChange={(e) => setCleanup(e.target.checked)}>
         同时清理远端连接（会断开现有连接器）
       </Check>
-      <Btn
-        danger
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            try {
-              await api(base + '/' + encode(tunnel.id) + '?cleanup_connections=' + cleanup, 'DELETE')
-            } catch (error) {
-              if (
-                error instanceof ApiError &&
-                (error.details as { connections_cleaned?: boolean } | null)?.connections_cleaned === true
-              ) {
-                close()
-                void refresh()
+      <div className="flex justify-end gap-2">
+        <Btn onClick={close} disabled={busy}>
+          取消
+        </Btn>
+        <Btn
+          danger
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              try {
+                await profileApi(
+                  base + '/' + encode(tunnel.id) + '?cleanup_connections=' + cleanup,
+                  'DELETE',
+                )
+              } catch (error) {
+                if (
+                  error instanceof ApiError &&
+                  (error.details as { connections_cleaned?: boolean } | null)
+                    ?.connections_cleaned === true
+                ) {
+                  close()
+                  void refresh()
+                }
+                throw error
               }
-              throw error
-            }
-            close()
-            void refresh()
-            toast.success('已删除隧道')
-          })
-        }
-      >
-        确认删除
-      </Btn>
+              close()
+              void refresh()
+              toast.success('已删除隧道')
+            })
+          }
+        >
+          确认删除
+        </Btn>
+      </div>
     </Modal>
   )
 }
+
 const actions: Record<string, string> = {
   'auth/login': '登录面板',
   'auth/setup': '初始化管理员',
@@ -178,50 +211,80 @@ const actions: Record<string, string> = {
   'backups/{backup}/rollback': '回滚配置',
   probe: '探测源站',
 }
-function auditName(action: string) {
-  const path = action
+
+function auditKey(action: string) {
+  return action
     .replace(/^(POST|PUT|DELETE) /, '')
     .replace('/api/v1/', '')
     .replace('accounts/{account}/tunnels/{tunnel}/', '')
-  return actions[path] ?? action
 }
+
+function auditName(action: string) {
+  return actions[auditKey(action)] ?? action
+}
+
+const noisyReadActions = new Set(['dns/check', 'config/preview', 'probe'])
+
 export function Timeline({ limit }: { limit: number }) {
   const q = useGet<Items<Audit>>('/audit?limit=' + limit)
+  const [showAll, setShowAll] = useState(false)
+  const allItems = q.data?.items ?? []
+  const items = showAll
+    ? allItems
+    : allItems.filter((a) => !noisyReadActions.has(auditKey(a.action)))
+  const hiddenCount = allItems.length - items.length
+
   return (
     <Panel>
-      <h2>最近操作</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[15.5px] font-semibold tracking-[-0.015em]">操作日志</h2>
+        {allItems.length > 0 && (
+          <div className="flex items-center gap-2">
+            {hiddenCount > 0 && !showAll && (
+              <span className="text-xs text-muted-foreground">已折叠 {hiddenCount} 条检测记录</span>
+            )}
+            <Btn size="xs" variant="outline" onClick={() => setShowAll(!showAll)}>
+              {showAll ? '仅看变更记录' : '显示全部'}
+            </Btn>
+          </div>
+        )}
+      </div>
       <Failure error={q.error} retry={q.refetch} />
       {q.isLoading ? (
         <Loading />
-      ) : q.data?.items?.length ? (
+      ) : items.length ? (
         <ol className="timeline">
-          {q.data.items.map((a) => (
+          {items.map((a) => (
             <li key={a.id}>
-              <details>
-                <summary>
-                  {auditName(a.action)}{' '}
+              <details className="group">
+                <summary className="inline-flex items-center gap-2 text-[13px] font-medium text-foreground transition-colors hover:text-[var(--brand-accent)]">
+                  <span>{auditName(a.action)}</span>
                   {a.detail && 'success' in a.detail && a.detail.success === false && (
                     <Tag tone="bad">失败</Tag>
                   )}
                 </summary>
-                <code>
-                  {a.action} · {a.resource_type} {a.resource_id}
-                </code>
-                <Json value={a.detail} />
+                <div className="mt-2.5 flex flex-col gap-2">
+                  <code className="block rounded-lg bg-[var(--surface-subtle)] px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+                    {a.action} · {a.resource_type} {a.resource_id}
+                  </code>
+                  <Json value={a.detail} />
+                </div>
               </details>
-              <p>
+              <p className="mt-1 text-[11.5px] text-muted-foreground">
                 {date(a.created_at)} · {a.actor}
               </p>
             </li>
           ))}
         </ol>
       ) : (
-        !q.error && <Blank>暂无审计记录</Blank>
+        !q.error && <Blank>{allItems.length > 0 ? '暂无变更记录' : '暂无操作日志'}</Blank>
       )}
     </Panel>
   )
 }
+
 type ListStatus = { message: string; retry?: () => unknown; loading?: boolean }
+
 export function listStatus(
   profiles: UseQueryResult,
   accounts: UseQueryResult,
@@ -248,316 +311,270 @@ export function listStatus(
   }
   if (tunnels.isPending) return { message: '正在读取隧道…', loading: true }
 }
-function authorization(profiles: UseQueryResult<Items<Profile>>, authorized: boolean) {
-  if (profiles.isPending) return '读取中…'
-  if (profiles.isError) return profiles.data ? '刷新失败' : '读取失败'
-  if (!profiles.data.items.length) return '未配置'
-  if (!profiles.data.items.some((p) => p.is_active)) return '未启用'
-  return authorized ? '已授权' : '待验证'
-}
 
 type DashboardProps = {
   statusInfo?: ListStatus
   account?: Account
   multiple: boolean
   tunnels: UseQueryResult<TunnelList>
-  overview: boolean
   reliable: boolean
   items: Tunnel[]
   base: string
   profileKey: string
-  profiles: UseQueryResult<Items<Profile>>
   create: () => void
-  loading: boolean
-  accountCount?: number
-  zoneCount?: number
-  authorized: boolean
 }
+
 export function Dashboard({
   statusInfo,
   account,
   multiple,
   tunnels,
-  overview,
   reliable,
   items,
   base,
   profileKey,
-  profiles,
   create,
-  loading,
-  accountCount,
-  zoneCount,
-  authorized,
 }: DashboardProps) {
-  const { data: info, error, refetch } = useGet<Info>('/system/info')
+  const navigate = useNavigate()
   const [search, query] = useState('')
   const [status, filter] = useState('')
   const [src, source] = useState('')
-  const [mode, choose] = useState('')
   const [remove, setRemove] = useState<Tunnel>()
   const { busy, run } = useAction()
-  const counts = Object.entries(health).map(([key, label]) => ({
-    label,
-    tone: tones[key as Tunnel['status']],
-    count: items.filter((t) => t.status === key).length,
-  }))
-  const rows = overview
-    ? [...items].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '')).slice(0, 6)
-    : items.filter(
-        (t) =>
-          (t.name + ' ' + t.id).toLowerCase().includes(search.trim().toLowerCase()) &&
-          (!status || status === t.status) &&
-          (!src || src === displaySource(t)) &&
-          (!mode || mode === t.runner?.mode),
-      )
-  const local = items.filter((t) => t.runner?.mode === 'manage_and_run').length
+
+  const rows = items.filter(
+    (t) =>
+      (t.name + ' ' + t.id).toLowerCase().includes(search.trim().toLowerCase()) &&
+      (!status || status === t.status) &&
+      (!src || src === displaySource(t)),
+  )
+
+  const onlineCount = items.filter((t) => t.status === 'healthy').length
+  const degradedCount = items.filter((t) => t.status === 'degraded').length
+  const localRunningCount = items.filter((t) => t.runner?.status === 'running').length
+
   return (
-    <div className="stack page">
-      <div className="row">
-        <h1 className="grow">{overview ? '概览' : '隧道管理'}</h1>
-        <Btn disabled={busy} onClick={() => void run(() => refresh(true))}>
-          <RefreshCw className={busy ? 'animate-spin' : ''} />
-          刷新
-        </Btn>
-        <Btn primary disabled={!base} onClick={create}>
-          <Plus />
-          新建隧道
-        </Btn>
+    <PageReveal className="flex flex-col gap-5 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[24px] font-bold tracking-[-0.03em] text-foreground sm:text-[26px]">
+            全部隧道
+          </h1>
+          {reliable && items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Tag tone="neutral" dot={false}>
+                共 {items.length} 条
+              </Tag>
+              {onlineCount > 0 && (
+                <Tag tone="good" pulse>
+                  {onlineCount} 在线
+                </Tag>
+              )}
+              {degradedCount > 0 && <Tag tone="warn">{degradedCount} 降级</Tag>}
+              {localRunningCount > 0 && <Tag tone="accent">{localRunningCount} 本机运行</Tag>}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <ActionTip label="刷新隧道列表">
+            <Btn size="sm" disabled={busy} onClick={() => void run(() => refresh(true))}>
+              <RefreshCw className={busy ? 'animate-spin' : ''} />
+              <span>刷新</span>
+            </Btn>
+          </ActionTip>
+          <Btn primary size="sm" disabled={!base} onClick={create}>
+            <Plus />
+            <span>新建隧道</span>
+          </Btn>
+        </div>
       </div>
-      <Failure error={error} retry={refetch} />
+
       {statusInfo && !statusInfo.loading && (
         <Notice error={!!statusInfo.retry}>
-          <div className="row">
-            {items.length > 0 && '刷新失败，保留上次结果。'}
-            {statusInfo.message}
-            {statusInfo.retry && <Btn onClick={() => statusInfo.retry?.()}>重试</Btn>}
-            <Btn asChild>
-              <Link to="/settings">前往凭据与安全设置</Link>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span>
+              {items.length > 0 && '刷新失败，保留上次结果。'}
+              {statusInfo.message}
+            </span>
+            {statusInfo.retry && (
+              <Btn size="sm" onClick={() => statusInfo.retry?.()}>
+                重试
+              </Btn>
+            )}
+            <Btn size="sm" asChild>
+              <Link to="/settings">前往设置</Link>
             </Btn>
           </div>
         </Notice>
       )}
+
       <Notice>{tunnels.data?.warnings?.join(' ')}</Notice>
-      {overview && (
-        <div className="metrics">
-          <Panel>
-            <h3>
-              <KeyRound />
-              API 授权
-            </h3>
-            <strong>{authorization(profiles, authorized)}</strong>
-            <p>
-              {accountCount ?? '—'} 个授权账号 {zoneCount ?? '—'} 个域名
-            </p>
-          </Panel>
-          <Panel>
-            <h3>
-              <Activity />
-              隧道健康
-            </h3>
-            <strong>{loading ? '…' : reliable ? items.length : '—'}</strong>
-            <div className="distribution">
-              {counts.map(
-                (c) => c.count > 0 && <i key={c.label} className={c.tone} style={{ flex: c.count }} />,
-              )}
-            </div>
-            <div className="row">
-              {reliable &&
-                counts.map((c) => (
-                  <small key={c.label}>
-                    {c.label} {c.count}
-                  </small>
-                ))}
-            </div>
-          </Panel>
-          <Panel>
-            <h3>
-              <Server />
-              本机运行中
-            </h3>
-            <strong>{info?.active_local_runners ?? '—'}</strong>
-            {reliable && (
-              <p>
-                当前账号 · 仅管理 {items.length - local} 本机运行 {local}
-              </p>
-            )}
-          </Panel>
-          <Panel>
-            <h3>
-              <Box />
-              运行环境
-            </h3>
-            <strong>{info ? info.os + '/' + info.arch : '—'}</strong>
-            <p>
-              {!info
-                ? '—'
-                : info.cloudflared_available
-                  ? info.cloudflared_version || 'cloudflared 可用，版本未知'
-                  : 'cloudflared 未就绪'}
-            </p>
-          </Panel>
-        </div>
-      )}
-      <div className={overview ? 'split' : ''}>
-        <Panel>
-          {overview ? (
-            <div className="row">
-              <h2 className="grow">最近隧道</h2>
-              <Link className="link" to="/tunnels">
-                查看全部
-              </Link>
-            </div>
-          ) : (
-            <div className="row">
+
+      <Card className="overflow-hidden">
+        {items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--line)] bg-[var(--surface-subtle)] px-5 py-3">
+            <div className="relative min-w-[180px] flex-1 sm:max-w-[280px]">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
                 aria-label="搜索隧道"
-                className="flex-1 min-w-40"
-                placeholder="搜索名称或 UUID"
+                className="h-8.5 bg-[var(--surface-solid)] pl-9"
+                placeholder="搜索隧道名称或 ID"
                 value={search}
                 onChange={(e) => query(e.target.value)}
               />
-              {(
-                [
-                  ['健康状态', health, filter, status],
-                  ['配置来源', sources, source, src],
-                  ['运行模式', modes, choose, mode],
-                ] as const
-              ).map(([label, opts, set, selected]) => (
-                <Choice
-                  key={label}
-                  value={selected}
-                  label={label}
-                  options={{ '': '全部' + label, ...opts }}
-                  onChange={(e) => set(e.target.value)}
-                />
-              ))}
             </div>
-          )}
-          {statusInfo?.loading ? (
-            <>
-              <Loading />
-              {statusInfo.message}
-            </>
-          ) : !rows.length && items.length > 0 ? (
-            <Blank>
-              没有符合条件的隧道{' '}
-              <Btn
-                onClick={() => {
-                  query('')
-                  filter('')
-                  source('')
-                  choose('')
-                }}
-              >
-                清空筛选
-              </Btn>
-            </Blank>
-          ) : !items.length ? (
-            !statusInfo &&
-            tunnels.isSuccess &&
-            base && (
-              <div className="stack text-center">
-                <h3 className="justify-center">
-                  {tunnels.data.list_complete === false ? '列表读取不完整' : '暂无隧道'}
-                </h3>
-                <p>
-                  当前凭据 {tunnels.data.profile_name} · 账号 {account?.name} <code>{account?.id}</code>
+            <div className="flex flex-wrap items-center gap-2">
+              <SelectField
+                value={status}
+                label="状态"
+                className="w-[128px]"
+                options={{ '': '全部状态', ...health }}
+                onValueChange={filter}
+              />
+              <SelectField
+                value={src}
+                label="配置来源"
+                className="w-[144px]"
+                options={{ '': '全部来源', ...sources }}
+                onValueChange={source}
+              />
+            </div>
+          </div>
+        )}
+
+        {statusInfo?.loading ? (
+          <div className="px-5 pb-5">
+            <Loading />
+            <p className="text-center text-[12.5px] text-muted-foreground">{statusInfo.message}</p>
+          </div>
+        ) : !rows.length && items.length > 0 ? (
+          <Blank>
+            没有符合条件的隧道
+            <Btn
+              size="sm"
+              onClick={() => {
+                query('')
+                filter('')
+                source('')
+              }}
+            >
+              清空筛选
+            </Btn>
+          </Blank>
+        ) : !items.length ? (
+          !statusInfo &&
+          tunnels.isSuccess &&
+          base && (
+            <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
+              <h3 className="text-[16px] font-semibold text-foreground">
+                {tunnels.data.list_complete === false ? '列表读取不完整' : '暂无隧道'}
+              </h3>
+              <p className="text-[13px] text-muted-foreground">
+                账号 {account?.name}{' '}
+                <code className="font-mono text-foreground">{account?.id}</code>
+              </p>
+              {multiple && (
+                <p className="text-[12.5px] text-muted-foreground">
+                  可通过左侧账号菜单切换其他账号。
                 </p>
-                {multiple && <p>请通过左侧账号菜单切换账号后查看。</p>}
-                <div className="row justify-center">
-                  <Btn
-                    onClick={() => {
-                      markFresh(base)
-                      void tunnels.refetch()
-                    }}
-                  >
-                    刷新列表
-                  </Btn>
-                  <Btn primary onClick={create}>
-                    新建隧道
-                  </Btn>
-                </div>
+              )}
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-2.5">
+                <Btn
+                  onClick={() => {
+                    markFresh(base)
+                    void tunnels.refetch()
+                  }}
+                >
+                  刷新列表
+                </Btn>
+                <Btn primary onClick={create}>
+                  新建隧道
+                </Btn>
               </div>
-            )
-          ) : (
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>隧道名称</th>
-                    <th>健康状态</th>
-                    <th>活跃连接</th>
-                    {!overview && <th>配置来源</th>}
-                    <th>本机模式</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((t) => (
-                    <tr key={t.id}>
-                      <td>
-                        <Link
-                          className="link"
-                          to={'/tunnels/' + encode(t.id)}
-                          onMouseEnter={() => prefetchGet<Detail>(base + '/' + encode(t.id), profileKey)}
-                          onFocus={() => prefetchGet<Detail>(base + '/' + encode(t.id), profileKey)}
-                        >
-                          {t.name}
-                        </Link>
-                        {!overview && (
-                          <p>
-                            <code>{t.id}</code>
-                          </p>
-                        )}
-                      </td>
-                      <td>
-                        <Health status={t.status} />
-                      </td>
-                      <td>
-                        {t.connections_unknown ? t.connections_warning : t.active_connection_count}
-                      </td>
-                      {!overview && (
-                        <td>
-                          <Tag>{sourceLabel(t)}</Tag>
-                        </td>
-                      )}
-                      <td>
-                        {t.runner ? modes[t.runner.mode] : '未知'}
-                        {!overview && t.runner && (
-                          <div>
-                            <RunnerTag runner={t.runner} />
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {overview ? (
-                          <Link aria-label={'查看 ' + t.name} to={'/tunnels/' + encode(t.id)}>
-                            <ChevronRight />
-                          </Link>
-                        ) : (
-                          <Btn
-                            variant="ghost"
-                            disabled={t.config_src !== 'cloudflare'}
-                            title={'删除 ' + t.name}
-                            onClick={() => setRemove(t)}
-                          >
-                            <Trash2 />
-                            删除
-                          </Btn>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
-          )}
-        </Panel>
-        {overview && <Timeline limit={6} />}
-      </div>
+          )
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>隧道</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>连接</TableHead>
+                <TableHead className="hidden sm:table-cell">配置方式</TableHead>
+                <TableHead className="hidden md:table-cell">本机连接器</TableHead>
+                <TableHead className="w-[100px] text-right" aria-label="操作" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((t) => (
+                <TableRow
+                  key={t.id}
+                  className="group cursor-pointer"
+                  onClick={(e) => {
+                    if (e.target instanceof Element && !e.target.closest('button, a'))
+                      navigate('/tunnels/' + encode(t.id))
+                  }}
+                >
+                  <TableCell>
+                    <Link
+                      className="font-semibold text-foreground transition-colors group-hover:text-[var(--brand-accent)]"
+                      to={'/tunnels/' + encode(t.id)}
+                      onMouseEnter={() =>
+                        prefetchGet<Detail>(base + '/' + encode(t.id), profileKey)
+                      }
+                      onFocus={() => prefetchGet<Detail>(base + '/' + encode(t.id), profileKey)}
+                    >
+                      {t.name}
+                    </Link>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{t.id}</p>
+                  </TableCell>
+                  <TableCell>
+                    <Health status={t.status} />
+                  </TableCell>
+                  <TableCell className="text-[13px] text-[var(--ink-2)]">
+                    {t.connections_unknown ? t.connections_warning : t.active_connection_count}
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell">
+                    <Tag dot={false}>{sourceLabel(t)}</Tag>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    {t.runner?.mode === 'manage_and_run' ? (
+                      <RunnerTag runner={t.runner} />
+                    ) : (
+                      <span className="text-[12.5px] text-muted-foreground">未托管</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <ActionTip label={'删除 ' + t.name}>
+                        <Btn
+                          variant="ghost"
+                          size="icon-xs"
+                          disabled={t.config_src !== 'cloudflare'}
+                          title={'删除 ' + t.name}
+                          className="opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bad-bg)] hover:text-[var(--bad)] disabled:opacity-0"
+                          onClick={() => setRemove(t)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Btn>
+                      </ActionTip>
+                      <Btn variant="ghost" size="icon-xs" asChild>
+                        <Link aria-label={'进入 ' + t.name} to={'/tunnels/' + encode(t.id)}>
+                          <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--brand-accent)]" />
+                        </Link>
+                      </Btn>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Card>
+
       {remove && <DeleteTunnel base={base} tunnel={remove} close={() => setRemove(undefined)} />}
-    </div>
+    </PageReveal>
   )
 }

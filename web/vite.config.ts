@@ -2,11 +2,16 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
+
 export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: { framework: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'] },
+        manualChunks: {
+          framework: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          ui: ['radix-ui', 'cmdk', 'sonner', 'lucide-react'],
+          motion: ['motion'],
+        },
       },
     },
   },

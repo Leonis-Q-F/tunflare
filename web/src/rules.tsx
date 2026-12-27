@@ -4,7 +4,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
-  ChevronDown,
+  Code2,
   Folder,
   GitBranch,
   Globe,
@@ -13,70 +13,105 @@ import {
   Pencil,
   PlayCircle,
   Plus,
+  Radar,
   RefreshCw,
   Search,
-  SlidersHorizontal,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { ApiError, useAction, useProfileApi } from './api'
 import { DNSModal, dnsLabels, isDnsConflict, useRuleDNS } from './dns'
 import { Editor, type Target } from './editor'
-import { Blank, Btn, Choice, hasProbeTargets } from './shared'
-import type { Config, DNSResult, Probe, Rule, Zone } from './types'
 import { probeOptions } from './origin'
+import { ActionTip, Blank, Btn, Json, Modal, SelectField, hasProbeTargets } from './shared'
+import type { Config, DNSResult, Probe, Rule, Zone } from './types'
+import { cn } from './lib/utils'
 
 type Result = Probe['results'][number]
+
 function status(r?: Result) {
   if (!r) return 'none'
   if (r.reachable) return 'ok'
   return r.error.includes('超时') || /timeout|timed out|deadline/i.test(r.error) ? 'timeout' : 'error'
 }
+
 const filters = { '': '全部状态', ok: '正常', timeout: '超时', error: '异常', none: '未探测' }
+
 const services = [
-  [/photo|image|pic/, Image, 'photos'],
-  [/drive|file|doc/, Folder, 'files'],
-  [/git|code/, GitBranch, 'git'],
-  [/status|monitor|grafana/, Activity, 'monitor'],
-  [/media|video/, PlayCircle, 'media'],
+  [/photo|image|pic/i, Image, 'bg-[#635bff]/12 text-[#635bff] dark:text-[#818cf8]'],
+  [/drive|file|doc/i, Folder, 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'],
+  [/git|code/i, GitBranch, 'bg-violet-500/12 text-violet-600 dark:text-violet-400'],
+  [/status|monitor|grafana/i, Activity, 'bg-amber-500/12 text-amber-600 dark:text-amber-400'],
+  [/media|video/i, PlayCircle, 'bg-pink-500/12 text-pink-600 dark:text-pink-400'],
 ] as const
 
-function Service({ host }: { host: string }) {
-  const service = services.find(([pattern]) => pattern.test(host))
-  const Icon = service?.[1] ?? Globe
-  const tone = service?.[2] ?? 'web'
+function ServiceIcon({ host }: { host: string }) {
+  const matched = services.find(([pattern]) => pattern.test(host))
+  const Icon = matched?.[1] ?? Globe
+  const style = matched?.[2] ?? 'bg-[var(--accent-soft)] text-[var(--brand-accent)]'
   return (
-    <span className={'service ' + tone}>
-      <Icon />
+    <span
+      className={cn(
+        'inline-flex size-9 shrink-0 items-center justify-center rounded-[11px] border border-[var(--line)] shadow-[var(--specular)]',
+        style,
+      )}
+    >
+      <Icon className="size-4" />
     </span>
   )
 }
+
 export function ResultLabel({ result }: { result?: Result }) {
   const state = status(result)
+  if (state === 'none') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--brand-accent)]">
+        <Activity className="size-3.5 opacity-70" />
+        <span>探测</span>
+      </span>
+    )
+  }
+
+  const tone = state === 'ok' ? 'tone-good' : 'tone-warn'
   return (
-    <span className={'result ' + state}>
-      {state === 'none' ? '— ' : ''}
-      {filters[state]}
-      {result && (
-        <>
-          {' '}
-          · {result.latency_ms} ms
-          <small>
-            {result.status_code ? 'HTTP ' + result.status_code : ''}{' '}
-            {result.protocol === 'https' ? (result.tls_verified ? 'TLS 已验证' : 'TLS 未验证') : ''}
-            {result.error}
-          </small>
-        </>
+    <span
+      className={cn(
+        'inline-flex flex-col items-start rounded-lg border px-2.5 py-1 text-left text-[11.5px] leading-snug font-medium transition-colors',
+        tone,
+      )}
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <span className="size-1.5 shrink-0 rounded-full bg-[var(--tone-dot)]" />
+        <span>
+          {result?.status_code ? `HTTP ${result.status_code}` : filters[state]}
+          {result ? ` · ${result.latency_ms} ms` : ''}
+        </span>
+      </span>
+      {result && (result.error || result.protocol === 'https') && (
+        <span className="mt-0.5 text-[10.5px] opacity-85">
+          {result.protocol === 'https' ? (result.tls_verified ? 'TLS 已验证' : 'TLS 未验证') : ''}{' '}
+          {result.error}
+        </span>
       )}
     </span>
   )
 }
 
-function dnsTone(item?: DNSResult) {
-  if (!item) return 'neutral'
-  if (item.status === 'matched') return 'good'
-  if (isDnsConflict(item.status)) return 'bad'
-  if (item.status === 'missing') return 'warn'
-  return 'neutral'
+function dnsToneClass(item?: DNSResult) {
+  if (!item) return 'tone-neutral'
+  if (item.status === 'matched') return 'tone-good'
+  if (isDnsConflict(item.status)) return 'tone-bad'
+  if (item.status === 'missing') return 'tone-warn'
+  return 'tone-neutral'
 }
 
 type Props = {
@@ -88,12 +123,25 @@ type Props = {
   probe: (body: object, rule?: Rule) => void
   busy: boolean
   reload: () => Promise<void>
+  onOpenCustomProbe: () => void
 }
-export function Rules({ url, profileKey, config, zones, results, probe, busy, reload }: Props) {
-  const api = useProfileApi()
+
+export function Rules({
+  url,
+  profileKey,
+  config,
+  zones,
+  results,
+  probe,
+  busy,
+  reload,
+  onOpenCustomProbe,
+}: Props) {
+  const profileApi = useProfileApi()
   const { run: runDNS, busy: dnsBusy } = useAction()
   const [editing, edit] = useState<{ target: Target; config: Config }>()
   const [dnsDetail, setDnsDetail] = useState<DNSResult>()
+  const [rawOpen, setRawOpen] = useState(false)
   const [search, query] = useState('')
   const [filter, setFilter] = useState<keyof typeof filters>('')
   const { rules, catch_all, readonly } = config
@@ -107,15 +155,17 @@ export function Rules({ url, profileKey, config, zones, results, probe, busy, re
   function open(target: Target) {
     edit({ target, config })
   }
+
   function move(index: number, step: number) {
     const order = rules.map((r) => r.index)
     order.splice(index, 1)
     order.splice(index + step, 0, index)
     open({ direct: { kind: 'reorder_rules', order } })
   }
+
   async function quickCreateDNS(item: DNSResult) {
     try {
-      const res = await api<{ created: boolean }>(url + '/dns/cname', 'POST', {
+      const res = await profileApi<{ created: boolean }>(url + '/dns/cname', 'POST', {
         hostname: item.hostname,
         zone_id: item.zone_id,
       })
@@ -131,181 +181,341 @@ export function Rules({ url, profileKey, config, zones, results, probe, busy, re
       })
     }
   }
+
   const shown = rules.filter(
     (r) =>
       (!filter || status(results[r.index]) === filter) &&
       (r.hostname + r.path + ' ' + r.service).toLowerCase().includes(search.trim().toLowerCase()),
   )
+
   return (
-    <>
-      <div className="toolrow">
-        <label className="search">
-          <Search />
-          <input
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[180px] flex-1 sm:max-w-[280px]">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
             type="search"
-            placeholder="搜索域名或源站"
+            placeholder="搜索域名或目标地址"
             aria-label="搜索域名、路径或源站"
+            className="h-9 bg-[var(--surface)] pl-9"
             value={search}
             onChange={(e) => query(e.target.value)}
           />
-        </label>
-        <label className={filter ? 'filter on' : 'filter'}>
-          <SlidersHorizontal />
-          <span>{filters[filter]}</span>
-          <ChevronDown />
-          <Choice
-            label="按源站探测状态筛选"
-            options={filters}
+        </div>
+
+        {Object.keys(results).length > 0 && (
+          <SelectField
+            label="按探测状态筛选"
             value={filter}
-            onChange={(e) => setFilter(e.target.value as keyof typeof filters)}
+            options={filters}
+            className="w-[126px]"
+            onValueChange={(next) => setFilter(next as keyof typeof filters)}
           />
-        </label>
-        <div className="grow" />
-        {hostnames.length > 0 && (
-          <Btn
-            variant="outline"
-            disabled={dns.isFetching || dnsBusy}
-            onClick={() => void dns.refreshDNS()}
-            title="刷新 DNS 状态"
-            aria-label="刷新 DNS 状态"
-          >
-            <RefreshCw className={dns.isFetching ? 'animate-spin' : ''} />
-            <span className="probeText">刷新 DNS</span>
-          </Btn>
         )}
-        <Btn
-          disabled={busy || !hasProbeTargets(config)}
-          onClick={() => probe({ probe_all_rules: true })}
-          aria-label="检测连通性"
-          title="检测全部源站连通性"
-        >
-          <Activity />
-          <span className="probeText">{busy ? '检测中…' : '检测连通性'}</span>
-        </Btn>
+
+        <div className="grow" />
+
+        {hostnames.length > 0 && (
+          <ActionTip label="重新检查 DNS 记录">
+            <Btn
+              variant="outline"
+              size="sm"
+              disabled={dns.isFetching || dnsBusy}
+              onClick={() => void dns.refreshDNS()}
+              aria-label="刷新 DNS 状态"
+            >
+              <RefreshCw className={dns.isFetching ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">刷新 DNS</span>
+            </Btn>
+          </ActionTip>
+        )}
+
+        <ActionTip label="批量探测全部目标连通性">
+          <Btn
+            size="sm"
+            disabled={busy || !hasProbeTargets(config)}
+            onClick={() => probe({ probe_all_rules: true })}
+            aria-label="检测连通性"
+          >
+            <Activity />
+            <span className="hidden sm:inline">{busy ? '探测中…' : '批量探测'}</span>
+          </Btn>
+        </ActionTip>
+
+        <ActionTip label="探测自定义内网地址">
+          <Btn
+            size="icon-sm"
+            variant="outline"
+            aria-label="自定义探测"
+            onClick={onOpenCustomProbe}
+          >
+            <Radar className="size-4" />
+          </Btn>
+        </ActionTip>
+
         {!readonly &&
           (config.is_empty_config ? (
-            <Btn primary onClick={() => open({ direct: { kind: 'initialize_empty' } })}>
+            <Btn primary size="sm" onClick={() => open({ direct: { kind: 'initialize_empty' } })}>
               初始化配置
             </Btn>
           ) : (
-            <Btn primary onClick={() => open('add')}>
+            <Btn primary size="sm" onClick={() => open('add')}>
               <Plus />
-              新增规则
+              <span>新增路由</span>
             </Btn>
           ))}
       </div>
-      <section className="tablebox" aria-label="转发规则列表">
-        <table>
-          <thead>
-            <tr>
-              <th>域名 / 路径</th>
-              <th aria-label="转发至" />
-              <th>源站地址</th>
-              <th>DNS</th>
-              <th>源站状态</th>
-              <th aria-label="操作" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => {
-              const hostKey = r.hostname.trim().toLowerCase()
-              const dnsItem = hostKey && hostKey !== '*' ? dns.byHost.get(hostKey) : undefined
-              const tone = dnsTone(dnsItem)
-              const canQuickCreate = !readonly && dnsItem?.status === 'missing' && dnsItem.can_create_cname
-              return (
-                <tr
-                  key={r.index}
-                  onClick={(e) => {
-                    if (!readonly && e.target instanceof Element && !e.target.closest('button')) open(r)
-                  }}
-                >
-                  <th scope="row">
-                    <button
-                      className="host"
-                      disabled={readonly}
-                      onClick={() => open(r)}
-                      aria-label={'编辑 ' + r.hostname + r.path}
-                    >
-                      <Service host={r.hostname} />
-                      <span className="domain">
+
+      <Card className="overflow-hidden" aria-label="域名路由列表">
+        <div className="hidden md:block">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-[30%]">公网域名</TableHead>
+                <TableHead className="w-9" aria-label="转发至" />
+                <TableHead className="w-[26%]">目标服务</TableHead>
+                <TableHead className="w-[17%]">DNS</TableHead>
+                <TableHead className="w-[16%]">连通性</TableHead>
+                <TableHead className="w-[100px] text-right" aria-label="操作" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((r) => {
+                const hostKey = r.hostname.trim().toLowerCase()
+                const dnsItem = hostKey && hostKey !== '*' ? dns.byHost.get(hostKey) : undefined
+                const canQuickCreate =
+                  !readonly && dnsItem?.status === 'missing' && dnsItem.can_create_cname
+
+                return (
+                  <TableRow
+                    key={r.index}
+                    className={cn('group', !readonly && 'cursor-pointer')}
+                    onClick={(e) => {
+                      if (!readonly && e.target instanceof Element && !e.target.closest('button'))
+                        open(r)
+                    }}
+                  >
+                    <TableCell>
+                      <button
+                        type="button"
+                        disabled={readonly}
+                        onClick={() => open(r)}
+                        aria-label={'编辑 ' + r.hostname + r.path}
+                        className="flex min-w-0 items-center gap-3 text-left transition-colors hover:text-[var(--brand-accent)] disabled:text-foreground"
+                      >
+                        <ServiceIcon host={r.hostname} />
+                        <span className="min-w-0">
+                          <span className="block font-mono text-[13px] font-semibold break-all">
+                            {r.hostname || '*'}
+                          </span>
+                          {r.path && (
+                            <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                              {r.path}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </TableCell>
+
+                    <TableCell className="px-1 text-muted-foreground">
+                      <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[var(--brand-accent)]" />
+                    </TableCell>
+
+                    <TableCell>
+                      <code className="font-mono text-[12.5px] break-all text-[var(--ink-2)]">
+                        {r.service}
+                      </code>
+                    </TableCell>
+
+                    <TableCell>
+                      {!r.hostname || r.hostname === '*' ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : dns.isLoading && !dnsItem ? (
+                        <span className="text-[12px] text-muted-foreground">检测中…</span>
+                      ) : dnsItem ? (
+                        <button
+                          type="button"
+                          disabled={dnsBusy}
+                          title={
+                            canQuickCreate
+                              ? '点击一键创建代理 CNAME'
+                              : dnsItem.message || dnsLabels[dnsItem.status]
+                          }
+                          onClick={() => {
+                            if (canQuickCreate) void runDNS(() => quickCreateDNS(dnsItem))
+                            else setDnsDetail(dnsItem)
+                          }}
+                          className={cn(
+                            'inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 disabled:opacity-50',
+                            dnsToneClass(dnsItem),
+                          )}
+                        >
+                          <span className="size-1.5 shrink-0 rounded-full bg-[var(--tone-dot)]" />
+                          <span className="truncate">
+                            {canQuickCreate ? '未配置 · 点击创建' : dnsLabels[dnsItem.status]}
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+
+                    <TableCell>
+                      <button
+                        type="button"
+                        aria-label={'探测 ' + r.service}
+                        title={'探测 ' + r.service}
+                        disabled={busy}
+                        onClick={() =>
+                          probe(
+                            { service: r.service, origin_request: probeOptions(r.origin_request) },
+                            r,
+                          )
+                        }
+                      >
+                        <ResultLabel result={results[r.index]} />
+                      </button>
+                    </TableCell>
+
+                    <TableCell className="text-right">
+                      {!readonly && (
+                        <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                          {rules.length > 1 && (
+                            <>
+                              <ActionTip label="上移">
+                                <Btn
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  title="上移"
+                                  disabled={!r.index}
+                                  onClick={() => move(r.index, -1)}
+                                >
+                                  <ArrowUp />
+                                </Btn>
+                              </ActionTip>
+                              <ActionTip label="下移">
+                                <Btn
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  title="下移"
+                                  disabled={r.index === rules.length - 1}
+                                  onClick={() => move(r.index, 1)}
+                                >
+                                  <ArrowDown />
+                                </Btn>
+                              </ActionTip>
+                            </>
+                          )}
+                          <ActionTip label="编辑">
+                            <Btn variant="ghost" size="icon-xs" title="编辑" onClick={() => open(r)}>
+                              <Pencil />
+                            </Btn>
+                          </ActionTip>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+
+        <div className="divide-y divide-[var(--line)] md:hidden">
+          {shown.map((r) => {
+            const hostKey = r.hostname.trim().toLowerCase()
+            const dnsItem = hostKey && hostKey !== '*' ? dns.byHost.get(hostKey) : undefined
+            const canQuickCreate =
+              !readonly && dnsItem?.status === 'missing' && dnsItem.can_create_cname
+
+            return (
+              <div
+                key={r.index}
+                className={cn(
+                  'flex flex-col gap-3 p-4 transition-colors',
+                  !readonly && 'cursor-pointer active:bg-[var(--surface-hover)]',
+                )}
+                onClick={(e) => {
+                  if (!readonly && e.target instanceof Element && !e.target.closest('button')) open(r)
+                }}
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <button
+                    type="button"
+                    disabled={readonly}
+                    onClick={() => open(r)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <ServiceIcon host={r.hostname} />
+                    <span className="min-w-0">
+                      <span className="block font-mono text-[13.5px] font-semibold break-all text-foreground">
                         {r.hostname || '*'}
-                        <span className="path">{r.path}</span>
                       </span>
-                    </button>
-                  </th>
-                  <td className="flow">
-                    <ArrowRight />
-                  </td>
-                  <td className="origin">
-                    <code>{r.service}</code>
-                  </td>
-                  <td className="dns-cell">
-                    {!r.hostname || r.hostname === '*' ? (
-                      <span className="muted">—</span>
-                    ) : dns.isLoading && !dnsItem ? (
-                      <span className="dns-pill neutral">检测中…</span>
+                      {r.path && (
+                        <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                          {r.path}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  {!readonly && (
+                    <Btn variant="ghost" size="icon-xs" title="编辑" onClick={() => open(r)}>
+                      <Pencil />
+                    </Btn>
+                  )}
+                </div>
+
+                <div className="pl-12 font-mono text-[12px] break-all text-muted-foreground">
+                  {r.service}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pl-12">
+                  {r.hostname &&
+                    r.hostname !== '*' &&
+                    (dns.isLoading && !dnsItem ? (
+                      <span className="text-[11.5px] text-muted-foreground">DNS 检测中…</span>
                     ) : dnsItem ? (
                       <button
-                        className={'dns-pill ' + tone}
+                        type="button"
                         disabled={dnsBusy}
-                        title={
-                          canQuickCreate
-                            ? '点击一键创建代理 CNAME'
-                            : dnsItem.message || dnsLabels[dnsItem.status]
-                        }
                         onClick={() => {
                           if (canQuickCreate) void runDNS(() => quickCreateDNS(dnsItem))
                           else setDnsDetail(dnsItem)
                         }}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+                          dnsToneClass(dnsItem),
+                        )}
                       >
-                        <i className="dot" />
+                        <span className="size-1.5 shrink-0 rounded-full bg-[var(--tone-dot)]" />
                         <span>{canQuickCreate ? '未配置 · 点击创建' : dnsLabels[dnsItem.status]}</span>
                       </button>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                  <td className="health">
-                    <button
-                      className="probe"
-                      aria-label={'检测 ' + r.service}
-                      title={'检测 ' + r.service}
-                      disabled={busy}
-                      onClick={() =>
-                        probe({ service: r.service, origin_request: probeOptions(r.origin_request) }, r)
-                      }
-                    >
-                      <ResultLabel result={results[r.index]} />
-                    </button>
-                  </td>
-                  <td className="action">
-                    {!readonly && (
-                      <div>
-                        <button title="上移" disabled={!r.index} onClick={() => move(r.index, -1)}>
-                          <ArrowUp />
-                        </button>
-                        <button
-                          title="下移"
-                          disabled={r.index === rules.length - 1}
-                          onClick={() => move(r.index, 1)}
-                        >
-                          <ArrowDown />
-                        </button>
-                        <Pencil />
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+                    ) : null)}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      probe(
+                        { service: r.service, origin_request: probeOptions(r.origin_request) },
+                        r,
+                      )
+                    }
+                  >
+                    <ResultLabel result={results[r.index]} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
         {!shown.length && (
           <Blank>
-            {!rules.length ? '暂无转发规则' : '未找到匹配规则'}
+            {!rules.length ? '暂无域名路由' : '未找到匹配路由'}
             {(filter || search) && (
               <Btn
                 variant="link"
+                size="sm"
                 onClick={() => {
                   query('')
                   setFilter('')
@@ -316,36 +526,58 @@ export function Rules({ url, profileKey, config, zones, results, probe, busy, re
             )}
           </Blank>
         )}
+
         {catch_all?.service && (
-          <button className="tail" disabled={readonly} onClick={() => open('fallback')}>
-            <LockKeyhole />
-            默认兜底
-            <ArrowRight />
-            <code>{catch_all.service.replace('http_status:', 'HTTP ')}</code>
+          <button
+            type="button"
+            disabled={readonly}
+            onClick={() => open('fallback')}
+            className="flex w-full flex-wrap items-center gap-2.5 border-t border-[var(--line)] bg-[var(--surface-subtle)] px-5 py-3 text-left text-[12.5px] text-muted-foreground transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--brand-accent)] disabled:hover:bg-[var(--surface-subtle)] disabled:hover:text-muted-foreground"
+          >
+            <LockKeyhole className="size-3.5 shrink-0" />
+            <span>未匹配默认响应</span>
+            <ArrowRight className="size-3.5 shrink-0 opacity-55" />
+            <code className="font-mono font-semibold text-foreground">
+              {catch_all.service.replace('http_status:', 'HTTP ')}
+            </code>
             <span className="grow" />
-            <span className="order">按顺序匹配</span>
-            {!readonly && <Pencil />}
+            {!readonly && <Pencil className="size-3.5 shrink-0 opacity-70" />}
           </button>
         )}
-      </section>
-      <div className="row footer">
-        <span className="grow" aria-live="polite">
+      </Card>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-[12px] text-muted-foreground">
+        <span aria-live="polite">
           {filter || search ? '显示 ' + shown.length + ' / ' : '共 '}
-          {rules.length} 条规则
+          {rules.length} 条路由
         </span>
         {dns.targetCname && (
-          <span className="muted">
-            CNAME 目标 <code>{dns.targetCname}</code>
+          <span>
+            CNAME 目标 <code className="font-mono text-foreground">{dns.targetCname}</code>
           </span>
         )}
-        <code>
-          {config.version == null
-            ? config.is_empty_config && !config.readonly
-              ? '待初始化'
-              : '版本未知'
-            : 'v' + config.version}
-        </code>
+        <span className="grow" />
+        {config.top_level_unknown_fields?.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setRawOpen(true)}
+            className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground transition-colors hover:text-[var(--brand-accent)]"
+          >
+            <Code2 className="size-3.5" />
+            <span>原始配置</span>
+          </button>
+        )}
       </div>
+
+      {rawOpen && (
+        <Modal wide title="原始配置（只读）" close={() => setRawOpen(false)}>
+          <p className="text-[12.5px] text-muted-foreground">
+            包含保留的顶层字段（{config.top_level_unknown_fields.join(', ')}），编辑路由时将无损保留。
+          </p>
+          <Json value={config.raw_config_redacted} />
+        </Modal>
+      )}
+
       {dnsDetail && (
         <DNSModal
           url={url}
@@ -356,6 +588,7 @@ export function Rules({ url, profileKey, config, zones, results, probe, busy, re
           close={() => setDnsDetail(undefined)}
         />
       )}
+
       {editing && (
         <Editor
           {...editing}
@@ -371,6 +604,6 @@ export function Rules({ url, profileKey, config, zones, results, probe, busy, re
           reload={reload}
         />
       )}
-    </>
+    </div>
   )
 }

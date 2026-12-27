@@ -1,56 +1,73 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
+import { LayoutGroup, motion } from 'motion/react'
 import { ChevronDown, Copy, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useProfileApi, client, encode, markFresh, useAction, useGet } from './api'
-import { Art, Cloudflare } from './art'
-import { Rules } from './rules'
-import { Backups } from './changes'
-import { Local, Process, Remote } from './runner'
-import { OriginFields, originPatch } from './origin'
 import {
-  Blank,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Disclosure, PageReveal, easeExpo, springSnappy } from '@/components/ui/motion'
+import { client, encode, markFresh, useAction, useGet, useProfileApi } from './api'
+import { Art } from './art'
+import { Backups } from './changes'
+import { OriginFields, originPatch } from './origin'
+import { Rules } from './rules'
+import { Local, Remote } from './runner'
+import {
+  ActionTip,
   Btn,
-  Choice,
   Failure,
   Health,
   Loading,
   Modal,
   Notice,
-  Panel,
   RunnerTag,
   Tag,
   TextField,
-  hasProbeTargets,
-  modes,
   sourceLabel,
   value,
 } from './shared'
 import type { Detail, Probe, Rule, Runner, Tunnel, Zone } from './types'
+import { cn } from './lib/utils'
 
 type Props = { base: string; profileKey: string; tunnels: Tunnel[]; zones: Zone[] }
+type TabKey = 'rules' | 'local' | 'backups'
+
+const tabMeta: { key: TabKey; label: string; short: string }[] = [
+  { key: 'rules', label: '域名路由', short: '路由' },
+  { key: 'local', label: '本机连接器', short: '连接器' },
+  { key: 'backups', label: '历史版本', short: '版本' },
+]
+
 export default function TunnelDetail({ base, profileKey, tunnels, zones }: Props) {
   const { tunnelId } = useParams()
   const url = base + '/' + encode(tunnelId ?? '')
   const q = useGet<Detail>(url, profileKey)
+  const nav = useNavigate()
+
   const status = useCallback(
     (runner: Runner) =>
       client.setQueryData<Detail>([url, profileKey], (old) => old && { ...old, runner }),
     [url, profileKey],
   )
-  const [tab, setTab] = useState('rules')
+
+  const [tab, setTab] = useState<TabKey>('rules')
   const [connections, show] = useState(false)
   const { refetch } = q
+
   useEffect(() => {
-    if (!connections && !['local', 'health'].includes(tab)) return
+    if (!connections && tab !== 'local') return
     const id = setInterval(() => {
       if (!document.hidden) void refetch()
     }, 15000)
     return () => clearInterval(id)
   }, [connections, tab, refetch])
-  const nav = useNavigate()
+
   if (!q.data) return q.error ? <Failure error={q.error} retry={refetch} /> : <Loading />
+
   const { tunnel: t, config_state: state, runner } = q.data
   const connectorCount = new Set((t.connectors ?? []).map((c) => c.client_id || c.id)).size
   const config = {
@@ -58,93 +75,119 @@ export default function TunnelDetail({ base, profileKey, tunnels, zones }: Props
     rules: state.rules ?? [],
     readonly: state.readonly || t.config_src !== 'cloudflare' || state.source !== 'cloudflare',
   }
+  const allTunnels = [...new Map([...tunnels, t].map((x) => [x.id, x])).values()]
+
   const reload = async () => {
     markFresh(url)
     await refetch({ throwOnError: true })
   }
-  const short: Record<string, string> = {
-    rules: '规则',
-    local: '连接器',
-    backups: '备份',
-    health: '健康',
-  }
-  const labels = {
-    rules: '转发规则',
-    local: '本机连接器',
-    backups: '备份与回滚',
-    health: '健康检查',
-  }
+
   return (
-    <div className="detail-enter">
-      <section className="hero">
+    <PageReveal className="flex flex-col gap-5 pt-1">
+      <section className="saas-surface relative isolate overflow-hidden rounded-2xl px-5 py-5 sm:px-6">
         <Art />
-        <div className="min-w-0">
-          <div className="row title">
-            <div className="picker">
-              <h1>{t.name}</h1>
-              <ChevronDown />
-              <Choice
-                label="切换隧道"
-                options={Object.fromEntries([...tunnels, t].map((x) => [x.id, x.name]))}
-                value={t.id}
-                onChange={(e) => nav('/tunnels/' + encode(e.target.value))}
-              />
-            </div>
+        <div className="relative z-10 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {allTunnels.length > 1 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="切换隧道"
+                    className="group inline-flex max-w-full items-center gap-1.5 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+                  >
+                    <h1 className="truncate text-[24px] leading-tight font-bold tracking-[-0.03em] text-foreground sm:text-[26px]">
+                      {t.name}
+                    </h1>
+                    <ChevronDown className="size-4.5 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-56">
+                  {allTunnels.map((item) => (
+                    <DropdownMenuItem
+                      key={item.id}
+                      onSelect={() => {
+                        if (item.id !== t.id) nav('/tunnels/' + encode(item.id))
+                      }}
+                    >
+                      <span className="truncate">{item.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <h1 className="truncate text-[24px] leading-tight font-bold tracking-[-0.03em] text-foreground sm:text-[26px]">
+                {t.name}
+              </h1>
+            )}
             <Health status={t.status} />
+            {runner.mode === 'manage_and_run' && <RunnerTag runner={runner} />}
           </div>
-          <div className="row info">
-            <span>
-              <Cloudflare />
-              Cloudflare Tunnel
-            </span>
-            ·
-            <button className="link" onClick={() => show(true)}>
+
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12.5px] text-muted-foreground">
+            <button
+              type="button"
+              className="font-medium text-[var(--brand-accent)] hover:underline"
+              onClick={() => show(true)}
+            >
               {t.connections_unknown ? (
                 t.connections_warning
               ) : (
                 <>
-                  {connectorCount} 个连接器 · {t.active_connection_count} 个连接
+                  {connectorCount} 个连接器 · {t.active_connection_count} 条连接
                 </>
               )}
             </button>
-            · {modes[runner.mode]}
-          </div>
-          <div className="row meta">
-            <Tag>{sourceLabel(t)}</Tag>
-            <RunnerTag runner={runner} />
-            <button
-              className="uuid"
-              title={t.id}
-              aria-label="复制隧道 UUID"
-              onClick={() =>
-                void (navigator.clipboard?.writeText(t.id) ?? Promise.reject())
-                  .then(() => toast.success('已复制 UUID'))
-                  .catch(() => toast.error('复制失败，请手动复制'))
-              }
-            >
-              <code>{t.id}</code>
-              <Copy />
-            </button>
-            <Btn
-              variant="ghost"
-              size="icon-xs"
-              title="刷新配置"
-              onClick={() => {
-                markFresh(url)
-                void refetch()
-              }}
-            >
-              <RefreshCw className={q.isFetching ? 'animate-spin' : ''} />
-            </Btn>
+            <span>·</span>
+            <span>{sourceLabel(t)}</span>
+            {config.version !== null && (
+              <>
+                <span>·</span>
+                <span className="font-mono text-foreground">v{config.version}</span>
+              </>
+            )}
+            <span>·</span>
+            <ActionTip label="点击复制隧道 ID">
+              <button
+                type="button"
+                title={t.id}
+                aria-label="复制隧道 UUID"
+                onClick={() =>
+                  void (navigator.clipboard?.writeText(t.id) ?? Promise.reject())
+                    .then(() => toast.success('已复制隧道 ID'))
+                    .catch(() => toast.error('复制失败，请手动复制'))
+                }
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11.5px] text-muted-foreground transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground"
+              >
+                <code className="max-w-[120px] truncate">{t.id}</code>
+                <Copy className="size-3 shrink-0" />
+              </button>
+            </ActionTip>
+            <ActionTip label="刷新配置">
+              <Btn
+                variant="ghost"
+                size="icon-xs"
+                title="刷新配置"
+                onClick={() => {
+                  markFresh(url)
+                  void refetch()
+                }}
+              >
+                <RefreshCw className={q.isFetching ? 'animate-spin' : ''} />
+              </Btn>
+            </ActionTip>
           </div>
         </div>
       </section>
+
       {connections && (
-        <Modal wide title="远端连接器" close={() => show(false)}>
+        <Modal wide title="活跃连接器" close={() => show(false)}>
           <Remote data={t} />
         </Modal>
       )}
+
       <Failure error={q.error} retry={reload} />
+
       {config.readonly && (
         <Notice>
           {t.config_src === 'local'
@@ -152,41 +195,68 @@ export default function TunnelDetail({ base, profileKey, tunnels, zones }: Props
             : state.readonly_reason || '未能读取可编辑的远程配置，请检查权限后刷新。'}
         </Notice>
       )}
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="tabs" variant="line" aria-label="隧道详情">
-          {Object.entries(labels).map(([key, name]) => (
-            <TabsTrigger key={key} value={key} aria-label={name}>
-              <span className="fullName">{name}</span>
-              <span className="shortName">{short[key]}</span>
-              {key === 'rules' && <span className="count">{config.rules.length}</span>}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <Probes
-          key={state.config_hash}
-          url={url}
-          profileKey={profileKey}
-          config={config}
-          runner={runner}
-          tunnel={t}
-          zones={zones}
-          reload={reload}
-        />
-        <TabsContent value="local">
-          {t.config_src !== 'cloudflare' ? (
-            <Remote data={t} />
-          ) : (
-            <Local url={url} data={t} runner={runner} onStatus={status} />
-          )}
-        </TabsContent>
-        <TabsContent value="backups">
-          <Backups url={url} readonly={config.readonly} reload={reload} />
-        </TabsContent>
-      </Tabs>
-    </div>
+
+      <LayoutGroup id="tunnel-detail-tabs">
+        <div
+          role="tablist"
+          aria-label="隧道详情"
+          className="flex items-center gap-1 overflow-x-auto border-b border-[var(--line)] pb-2.5"
+        >
+          {tabMeta.map((item) => {
+            const active = tab === item.key
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={item.label}
+                onClick={() => setTab(item.key)}
+                className={cn(
+                  'relative inline-flex h-9 shrink-0 items-center gap-2 rounded-[10px] px-3.5 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+                  active
+                    ? 'font-semibold text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="tunnel-tab-pill"
+                    transition={springSnappy}
+                    className="pointer-events-none absolute inset-0 rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface-solid)] shadow-[var(--specular),0_4px_12px_-4px_rgba(15,23,42,0.12)] dark:bg-white/[0.08]"
+                  />
+                )}
+                <span className="relative z-10 hidden sm:inline">{item.label}</span>
+                <span className="relative z-10 sm:hidden">{item.short}</span>
+                {item.key === 'rules' && (
+                  <span className="relative z-10 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] leading-none font-semibold text-[var(--brand-accent)]">
+                    {config.rules.length}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </LayoutGroup>
+
+      <WorkspaceTabs
+        key={state.config_hash}
+        tab={tab}
+        url={url}
+        profileKey={profileKey}
+        config={config}
+        runner={runner}
+        tunnel={t}
+        zones={zones}
+        reload={reload}
+        onStatus={status}
+      />
+    </PageReveal>
   )
 }
-function Probes({
+
+function WorkspaceTabs({
+  tab,
   url,
   profileKey,
   config,
@@ -194,7 +264,9 @@ function Probes({
   tunnel,
   zones,
   reload,
+  onStatus,
 }: {
+  tab: TabKey
   url: string
   profileKey: string
   config: Detail['config_state']
@@ -202,18 +274,22 @@ function Probes({
   tunnel: Tunnel
   zones: Zone[]
   reload: () => Promise<void>
+  onStatus: (r: Runner) => void
 }) {
   const { run, busy } = useAction()
-  const api = useProfileApi()
-  const [report, setReport] = useState<Probe>()
+  const profileApi = useProfileApi()
   const [results, set] = useState<Record<number, Probe['results'][number]>>({})
+  const [customProbeOpen, setCustomProbeOpen] = useState(false)
+  const [customReport, setCustomReport] = useState<Probe>()
+  const [probeAdvOpen, setProbeAdvOpen] = useState(false)
+
   function probe(
     body: { probe_all_rules?: boolean; service?: string; origin_request?: object },
     rule?: Rule,
   ) {
     void run(async () => {
-      const res = await api<Probe>(url + '/probe', 'POST', body)
-      setReport(res)
+      const res = await profileApi<Probe>(url + '/probe', 'POST', body)
+      if (!rule && !body.probe_all_rules) setCustomReport(res)
       if (rule && res.results?.[0]) set({ ...results, [rule.index]: res.results[0] })
       if (body.probe_all_rules) {
         const next: typeof results = {}
@@ -225,85 +301,106 @@ function Probes({
         }
         set(next)
       }
-      toast.success('已检测 ' + (res.results?.length ?? 0) + ' 个源站')
+      toast.success('已检测 ' + (res.results?.length ?? 0) + ' 个目标')
     })
   }
+
   return (
     <>
-      <TabsContent value="rules">
-        <Rules {...{ url, profileKey, config, zones, results, probe, busy, reload }} />
-      </TabsContent>
-      <TabsContent value="health">
-        <div className="stack">
-          <Panel>
-            <div className="row">
-              <h2>运行状态</h2>
-              <Health status={tunnel.status} />
-            </div>
-            <Process runner={runner} />
-          </Panel>
-          <Remote data={tunnel} />
-          <Panel>
-            <div className="row">
-              <h2 className="grow">源站连通性检测</h2>
-              <Btn
-                primary
-                disabled={!hasProbeTargets(config) || busy}
-                onClick={() => probe({ probe_all_rules: true })}
-              >
-                检测全部源站
+      <motion.div
+        key={tab}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: easeExpo }}
+        className="min-w-0"
+      >
+        {tab === 'rules' && (
+          <Rules
+            url={url}
+            profileKey={profileKey}
+            config={config}
+            zones={zones}
+            results={results}
+            probe={probe}
+            busy={busy}
+            reload={reload}
+            onOpenCustomProbe={() => {
+              setCustomReport(undefined)
+              setCustomProbeOpen(true)
+            }}
+          />
+        )}
+
+        {tab === 'local' &&
+          (tunnel.config_src !== 'cloudflare' ? (
+            <Remote data={tunnel} />
+          ) : (
+            <Local url={url} data={tunnel} runner={runner} onStatus={onStatus} />
+          ))}
+
+        {tab === 'backups' && <Backups url={url} readonly={config.readonly} reload={reload} />}
+      </motion.div>
+
+      {customProbeOpen && (
+        <Modal
+          wide
+          title="自定义连通性探测"
+          description="从当前容器网络环境探测指定内网地址。"
+          close={() => setCustomProbeOpen(false)}
+          busy={busy}
+        >
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const f = new FormData(e.currentTarget)
+              probe({
+                service: value(f, 'service'),
+                origin_request: originPatch(f).origin_request_patch,
+              })
+            }}
+          >
+            <TextField
+              label="目标地址"
+              name="service"
+              required
+              className="font-mono"
+              placeholder="http://127.0.0.1:8080 或 https://app.internal:443"
+            />
+            <Disclosure title="回源探测参数" open={probeAdvOpen} onOpenChange={setProbeAdvOpen}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <OriginFields probe />
+              </div>
+            </Disclosure>
+            <div className="flex justify-end gap-2">
+              <Btn onClick={() => setCustomProbeOpen(false)} disabled={busy}>
+                关闭
+              </Btn>
+              <Btn primary type="submit" disabled={busy}>
+                {busy ? '探测中…' : '开始探测'}
               </Btn>
             </div>
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const f = new FormData(e.currentTarget)
-                probe({
-                  service: value(f, 'service'),
-                  origin_request: originPatch(f).origin_request_patch,
-                })
-              }}
-            >
-              <TextField
-                label="自定义服务地址"
-                name="service"
-                required
-                placeholder="https://app.internal:443"
-              />
-              <details>
-                <summary>高级选项</summary>
-                <div className="columns">
-                  <OriginFields probe />
-                </div>
-              </details>
-              <Btn type="submit" disabled={busy}>
-                {busy ? '检测中…' : '开始检测'}
-              </Btn>
-            </form>
-            {report?.results?.length ? (
-              report.results.map((r, i) => (
-                <div key={i} className="item">
-                  <div className="row">
-                    <Tag tone={r.reachable ? 'good' : 'warn'}>{r.reachable ? '正常' : '异常'}</Tag>
-                    <code>
-                      {r.is_catch_all ? '默认兜底' : r.hostname + r.path} → {r.service}
-                    </code>
+          </form>
+
+          {customReport?.results?.length ? (
+            <div className="flex flex-col divide-y divide-[var(--line)] border-t border-[var(--line)] pt-3">
+              {customReport.results.map((r, i) => (
+                <div key={i} className="flex flex-col gap-1.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Tag tone={r.reachable ? 'good' : 'warn'}>{r.reachable ? '可达' : '异常'}</Tag>
+                    <code className="font-mono text-[12.5px] text-foreground">{r.service}</code>
                   </div>
-                  <p>
-                    {r.protocol} · {r.latency_ms} ms · HTTP {r.status_code || '—'} · TLS{' '}
-                    {r.tls_verified ? '已验证' : r.protocol === 'https' ? '未验证' : '不适用'} · IP{' '}
+                  <p className="text-[12px] text-muted-foreground">
+                    {r.protocol} · {r.latency_ms} ms · HTTP {r.status_code || '—'} · IP{' '}
                     {r.resolved_ip || '—'}
                   </p>
                   <Notice>{r.error}</Notice>
                 </div>
-              ))
-            ) : (
-              <Blank>尚未执行检测</Blank>
-            )}
-          </Panel>
-        </div>
-      </TabsContent>
+              ))}
+            </div>
+          ) : null}
+        </Modal>
+      )}
     </>
   )
 }
