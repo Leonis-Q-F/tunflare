@@ -5,6 +5,7 @@ A modern self-hosted Docker Web UI for **Cloudflare Tunnel** (`cloudflared`) —
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml)
+[![Docker Image](https://github.com/Leonis-Q-F/tunflare/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/pkgs/container/tunflare)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/tunflare/blob/main/LICENSE)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/tunflare/blob/main/go.mod)
 [![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/tunflare/blob/main/web/package.json)
@@ -53,31 +54,36 @@ Go `net/http` serves the Vite build, `/api/v1` and `/healthz`. Pure-Go SQLite us
 
 ## Quick start
 
-Run one of the following methods from the repository root. Both build locally and publish only on the host loopback interface.
+Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are published automatically to GitHub Container Registry (`ghcr.io/leonis-q-f/tunflare:latest`). No source clone or local build is required. Both methods below publish only on the host loopback interface.
 
-### Docker Compose
+### Docker Compose (Recommended)
+
+Download [docker-compose.yml](docker-compose.yml) (or copy it to any empty directory) and start directly:
 
 ```sh
-docker compose up -d --build
-docker compose ps
+curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
+docker compose up -d
 docker compose exec panel cat /data/setup.token
 ```
 
 Open [the panel](http://127.0.0.1:8080), enter the one-time token and create an administrator with a password of at least eight bytes. The panel deletes the token file and signs you in. Add a credential under **设置 → API 凭据**, activate it and select **验证权限**.
 
-**Unattended bootstrap.** Before the first start, copy [.env.example](.env.example) to `.env`, run `chmod 600 .env` and set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
+**Unattended bootstrap.** Before the first start, create a `.env` file alongside `docker-compose.yml`, run `chmod 600 .env` and set both `PANEL_ADMIN_USER` and `PANEL_ADMIN_PASSWORD`. Start Compose and sign in directly. Remove both values and recreate the container after setup. Change an existing password in the UI.
 
-### Standalone Docker
+### Single `docker run` command
 
 ```sh
-docker build -t tunflare:local .
 docker volume create tunflare-data
 docker run -d --name tunflare --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 -v tunflare-data:/data tunflare:local
+  -p 127.0.0.1:8080:8080 \
+  -v tunflare-data:/data \
+  ghcr.io/leonis-q-f/tunflare:latest
 docker exec tunflare cat /data/setup.token
 ```
 
 Complete the same browser setup. For a Linux bind mount, first run `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare` and replace the volume mapping with `/srv/tunflare:/data`.
+
+To build from source locally instead of pulling the pre-built image, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` from a cloned checkout.
 
 ## Reverse proxy configuration
 
@@ -150,28 +156,29 @@ docker compose stop
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
 archive="$HOME/tunflare-$(date +%Y%m%d-%H%M%S).tgz"
-docker run --rm -v "$volume:/data:ro" --entrypoint tar tunflare:local \
+docker run --rm -v "$volume:/data:ro" --entrypoint tar ghcr.io/leonis-q-f/tunflare:latest \
   -C /data -czf - . > "$archive"
 tar -tzf "$archive"
 ```
 
-**Upgrade.** Check that the archive contains the database and any generated key. Update the checkout, keep the same Compose project name, volume and key, then rebuild and verify health.
+**Upgrade.** Check that the archive contains the database and any generated key. Keep the same Compose project name, volume and key, then pull the new image and verify health.
 
 ```sh
-docker compose up -d --build --wait
+docker compose pull
+docker compose up -d --wait
 docker compose exec panel tunflare -healthcheck
 ```
 
-**Restore.** Stop the existing panel. Use a new Compose project name with an empty volume and the matching source version. Keep this project name for subsequent Compose commands. Set `archive` to the backup path and restore any external key before startup. Verify login, credentials and configuration before retiring the old volume.
+**Restore.** Stop the existing panel. Use a new Compose project name with an empty volume and the matching image tag. Keep this project name for subsequent Compose commands. Set `archive` to the backup path and restore any external key before startup. Verify login, credentials and configuration before retiring the old volume.
 
 ```sh
 set -e
 test -s "$archive"
 export COMPOSE_PROJECT_NAME="tunflare-restore-$(date +%s)"
-docker compose create --build panel
+docker compose create panel
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-docker run --rm -i -v "$volume:/data" --entrypoint tar tunflare:local \
+docker run --rm -i -v "$volume:/data" --entrypoint tar ghcr.io/leonis-q-f/tunflare:latest \
   -C /data -xzf - < "$archive"
 docker compose up -d --wait
 docker compose exec panel tunflare -healthcheck

@@ -19,6 +19,10 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedweb -tri
 FROM cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254 AS cloudflared
 
 FROM alpine:3.22
+LABEL org.opencontainers.image.title="TunFlare" \
+      org.opencontainers.image.description="Self-hosted Docker Web UI for Cloudflare Tunnel (cloudflared)" \
+      org.opencontainers.image.source="https://github.com/Leonis-Q-F/tunflare" \
+      org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1000 app \
     && adduser -D -u 1000 -G app app \

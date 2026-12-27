@@ -5,6 +5,7 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/actions/workflows/ci.yml)
+[![Docker Image](https://github.com/Leonis-Q-F/tunflare/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/Leonis-Q-F/tunflare/pkgs/container/tunflare)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](https://github.com/Leonis-Q-F/tunflare/blob/main/LICENSE)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8)](https://github.com/Leonis-Q-F/tunflare/blob/main/go.mod)
 [![React 19](https://img.shields.io/badge/React-19-087EA4)](https://github.com/Leonis-Q-F/tunflare/blob/main/web/package.json)
@@ -53,31 +54,36 @@ Go `net/http` 提供 Vite 构建的前端、`/api/v1` 和 `/healthz`。纯 Go SQ
 
 ## 快速开始
 
-在仓库根目录选择以下任一方式部署。两种方式都在本机构建镜像，仅向宿主机回环地址发布端口。
+预构建多架构镜像（`linux/amd64` 与 `linux/arm64`）已自动发布至 GitHub Container Registry（`ghcr.io/leonis-q-f/tunflare:latest`），**无需下载源码或本地编译**，直接拉取即可部署。以下两种方式均默认仅向宿主机回环地址发布端口。
 
-### Docker Compose
+### Docker Compose（推荐）
+
+在任意空目录下载 [docker-compose.yml](docker-compose.yml) 后直接启动：
 
 ```sh
-docker compose up -d --build
-docker compose ps
+curl -fsSLO https://raw.githubusercontent.com/Leonis-Q-F/tunflare/main/docker-compose.yml
+docker compose up -d
 docker compose exec panel cat /data/setup.token
 ```
 
 打开[面板](http://127.0.0.1:8080)，输入一次性初始化令牌，创建管理员并设置至少 8 字节的密码。面板随即删除令牌文件并自动登录。在「设置 → API 凭据」中添加并启用凭据，点击「验证权限」。
 
-**无人值守初始化**。首次启动前，将 [.env.example](.env.example) 复制为 `.env`，执行 `chmod 600 .env`，同时设置 `PANEL_ADMIN_USER` 和 `PANEL_ADMIN_PASSWORD`。启动 Compose 后直接登录。初始化完成后清空这两个值并重建容器。已有管理员的密码在面板中修改。
+**无人值守初始化**。首次启动前，在 `docker-compose.yml` 同级目录创建 `.env`，执行 `chmod 600 .env`，同时设置 `PANEL_ADMIN_USER` 和 `PANEL_ADMIN_PASSWORD`。启动 Compose 后直接登录。初始化完成后清空这两个值并重建容器。已有管理员的密码在面板中修改。
 
-### 单独使用 Docker
+### 单条 `docker run` 命令
 
 ```sh
-docker build -t tunflare:local .
 docker volume create tunflare-data
 docker run -d --name tunflare --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 -v tunflare-data:/data tunflare:local
+  -p 127.0.0.1:8080:8080 \
+  -v tunflare-data:/data \
+  ghcr.io/leonis-q-f/tunflare:latest
 docker exec tunflare cat /data/setup.token
 ```
 
 按上述步骤在浏览器中初始化。若在 Linux 上绑定挂载宿主机目录，先运行 `sudo install -d -o 1000 -g 1000 -m 0700 /srv/tunflare`，将卷映射替换为 `/srv/tunflare:/data`。
+
+如需从源码本地构建，可在克隆仓库后执行 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。
 
 ## 反向代理配置
 
@@ -150,28 +156,29 @@ docker compose stop
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
 archive="$HOME/tunflare-$(date +%Y%m%d-%H%M%S).tgz"
-docker run --rm -v "$volume:/data:ro" --entrypoint tar tunflare:local \
+docker run --rm -v "$volume:/data:ro" --entrypoint tar ghcr.io/leonis-q-f/tunflare:latest \
   -C /data -czf - . > "$archive"
 tar -tzf "$archive"
 ```
 
-**升级**。确认归档含数据库和自动生成的密钥（如有）。更新源码，沿用原 Compose 项目名、卷和主密钥，重新构建并验证健康状态。
+**升级**。确认归档含数据库和自动生成的密钥（如有）。沿用原 Compose 项目名、卷和主密钥，拉取最新镜像并验证健康状态。
 
 ```sh
-docker compose up -d --build --wait
+docker compose pull
+docker compose up -d --wait
 docker compose exec panel tunflare -healthcheck
 ```
 
-**恢复**。停止现有面板，使用新的 Compose 项目名、空卷和匹配的源码版本。后续 Compose 命令沿用此项目名。将 `archive` 设为备份路径，启动前恢复外部主密钥（如有）。登录并确认凭据和配置可用后再处理旧卷。
+**恢复**。停止现有面板，使用新的 Compose 项目名、空卷和匹配的镜像标签。后续 Compose 命令沿用此项目名。将 `archive` 设为备份路径，启动前恢复外部主密钥（如有）。登录并确认凭据和配置可用后再处理旧卷。
 
 ```sh
 set -e
 test -s "$archive"
 export COMPOSE_PROJECT_NAME="tunflare-restore-$(date +%s)"
-docker compose create --build panel
+docker compose create panel
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -aq panel)")
 test -n "$volume"
-docker run --rm -i -v "$volume:/data" --entrypoint tar tunflare:local \
+docker run --rm -i -v "$volume:/data" --entrypoint tar ghcr.io/leonis-q-f/tunflare:latest \
   -C /data -xzf - < "$archive"
 docker compose up -d --wait
 docker compose exec panel tunflare -healthcheck

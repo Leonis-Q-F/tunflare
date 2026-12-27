@@ -1,7 +1,6 @@
 services:
   panel:
-    build: .
-    image: tunflare:local
+    image: ghcr.io/leonis-q-f/tunflare:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"

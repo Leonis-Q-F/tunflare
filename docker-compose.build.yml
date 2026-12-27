@@ -1,0 +1,4 @@
+services:
+  panel:
+    build: .
+    image: tunflare:local
