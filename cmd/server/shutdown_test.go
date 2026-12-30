@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -81,7 +82,10 @@ func TestShutdownWithSSE(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	// 先读完普通响应再复用连接，避免额外的空闲拨号影响 SSE 停机计时。
+	_, e = io.Copy(io.Discard, resp.Body)
 	must(resp.Body.Close())
+	must(e)
 	if resp.StatusCode != 201 {
 		t.Fatalf("初始化失败 %d", resp.StatusCode)
 	}
@@ -94,7 +98,9 @@ func TestShutdownWithSSE(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	_, e = io.Copy(io.Discard, created.Body)
 	must(created.Body.Close())
+	must(e)
 	if created.StatusCode != 201 {
 		t.Fatal(created.StatusCode)
 	}
@@ -102,7 +108,9 @@ func TestShutdownWithSSE(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	_, e = io.Copy(io.Discard, list.Body)
 	must(list.Body.Close())
+	must(e)
 	if list.StatusCode != 200 {
 		t.Fatal(list.StatusCode)
 	}
