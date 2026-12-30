@@ -25,17 +25,6 @@ type attempt struct {
 	until time.Time
 }
 
-func (s *Server) secure(q *request) bool {
-	if q.TLS != nil {
-		return true
-	}
-	if !s.cfg.TrustProxy {
-		return false
-	}
-	chain := strings.Join(q.Header.Values("X-Forwarded-Proto"), ",")
-	return strings.EqualFold(strings.TrimSpace(chain[strings.LastIndexByte(chain, ',')+1:]), "https")
-}
-
 func (s *Server) limited(q *request) bool {
 	ip, _, _ := net.SplitHostPort(q.RemoteAddr)
 	if s.cfg.TrustProxy {
@@ -156,7 +145,7 @@ func (s *Server) cookie(q *request, value string, expires time.Time) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.secure(q),
+		Secure:   q.secureCookie,
 		Expires:  expires,
 	}
 	if value == "" {

@@ -80,6 +80,7 @@ docker run --rm -d --name "$fake" --network "$run" --network-alias fake \
 docker run --rm -d --name "$panel" --network "$run" \
   -p 127.0.0.1:18080:8080 -v "$run:/data" \
   -v "$work/connector:/tmp/connector:ro" -v "$work/origin:/tmp/origin:ro" \
+  -e PANEL_REQUIRE_SETUP_TOKEN=true \
   -e PANEL_CLOUDFLARED_BINARY=/tmp/connector \
   -e PANEL_CF_API_BASE_URL=http://fake:8787/client/v4 "$img"
 curl -fsS --retry 8 --retry-all-errors "$base/healthz"
@@ -96,7 +97,7 @@ docker exec "$panel" wget -qO- http://127.0.0.1:8081
 
 ## 4. 浏览器初始化与静态资源
 
-1. 使用新浏览器配置文件打开 [本机面板](http://127.0.0.1:18080/)，宽屏视口设为 1440 × 900。在本机终端执行 `docker exec "$panel" cat /data/setup.token`，将值填入「一次性初始化令牌」，创建测试管理员。执行 `docker exec "$panel" test ! -e /data/setup.token` 验证令牌已删除。检查启动日志仅提示文件路径，未输出令牌。
+1. 使用新浏览器配置文件打开 [本机面板](http://127.0.0.1:18080/)，宽屏视口设为 1440 × 900。在本机终端执行 `docker exec "$panel" cat /data/setup.token`，将值填入「一次性初始化令牌」，创建测试管理员，用户名为 `qa`，密码为 `isolated-qa-only`。执行 `docker exec "$panel" test ! -e /data/setup.token` 验证令牌已删除。检查启动日志仅提示文件路径，未输出令牌。
 2. 在「凭据与安全设置」添加凭据，名称填 `test`，Cloudflare API Token 填 `fake-api-token`，默认账号 ID 填 `11111111111111111111111111111111`，勾选「设为当前凭据」。保存后验证权限，检查两个账号、各项能力和凭据掩码。切换到 Secondary 后应看到不同隧道，再切回 Main。将默认账号 ID 暂改为测试令牌，确认表单拦截后恢复原账号 ID。
 3. 打开 `nas-prod`，在 `/tunnels/tun1` 刷新。应能加载转发规则和版本 v0。检查浏览器网络面板，首页使用 `no-cache`，带哈希的 JS、CSS、SVG 响应包含正确 MIME 和 `immutable`。`/assets/missing.js` 返回 404，`/api/v1/missing` 返回 404 和 JSON 错误码 `NOT_FOUND`。所有变更请求都有 `X-CF-Panel-Request: 1`。SSE 为同源 GET，使用会话 Cookie。
 4. 切换深色模式，视口改为 390 × 844，打开规则抽屉，检查标题、输入框、底部操作区与滚动。取消编辑，切回浅色和宽屏。检查 `local-demo` 仅显示只读信息，`empty` 可初始化空配置。随后回到 `nas-prod`。
@@ -164,7 +165,16 @@ docker top "$panel"
 
 5. 分别在密码修改和退出登录操作前清除浏览器会话 Cookie，提交后应收到 `401` 并回到登录页。两次验证之间重新登录。
 
-6. 通过本地反向代理访问面板，先允许所有请求并登录。在代理上仅阻断 `/runner/logs/stream`，切换隧道再打开本机连接器页。应在 SSE 尚未建立时看到历史日志。恢复转发并重新进入，检查日志序号未重复。
+6. 使用 OpenSSL、Playwright 和 Chrome 验证代理改写 Host 的场景。保持容器运行，测试会将两个临时 HTTPS 域名指向同一个面板，逐一检查登录、Cookie 安全属性、刷新和退出。Go 集成测试 `TestSameOriginThroughProxy` 另行验证同站不同子域和跨站写请求返回 403。
+
+   ```bash
+   browser=$(mktemp -d)
+   npm install --prefix "$browser" --no-audit --no-fund playwright
+   NODE_PATH="$browser/node_modules" PANEL_E2E_PORT=18080 node --test e2e/origin.cjs
+   find "$browser" -depth -delete
+   ```
+
+   再通过本地反向代理登录，在代理上仅阻断 `/runner/logs/stream`，切换隧道再打开本机连接器页。应在 SSE 尚未建立时看到历史日志。恢复转发并重新进入，检查日志序号未重复。
 7. 在本地代理上让 `POST /api/v1/auth/logout` 返回 503，然后点击退出。面板应显示错误并保持登录状态。恢复转发后再次退出，确认回到登录页。
 8. 将测试凭据改为 `deny-delete`。在有活跃连接的测试隧道上勾选清理连接并删除，确认面板报告连接已清理、删除失败，列表仍有该隧道且连接数已更新。恢复 `fake-api-token`。
 

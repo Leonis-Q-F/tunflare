@@ -117,6 +117,12 @@ To build from source locally instead of pulling the pre-built image, run `docker
 
 When placing a trusted HTTPS reverse proxy on the same host, tighten the port mapping in [docker-compose.yml](docker-compose.yml) to `"127.0.0.1:8080:8080"`, set `PANEL_TRUST_PROXY: "true"` under `services.panel.environment`, and run `docker compose up -d`. Preserve the original Host, overwrite forwarding headers and disable response buffering for SSE.
 
+### Dynamic domains and NAS gateways
+
+The panel uses the current page origin for API calls through gateways such as UGREEN Cloud. Browsers send `Sec-Fetch-Site: same-origin` for logins and other same-origin changes over HTTPS. Pass this header, `Origin` and `X-CF-Panel-Request` through unchanged. Never hardcode `same-origin` at the proxy. If the gateway changes the domain, open the new address and sign in again. No domain configuration or container restart is needed. You can leave `PANEL_TRUST_PROXY: "false"`.
+
+If the proxy strips `Sec-Fetch-Site`, the panel checks `Origin` against the request scheme, host and port. In this case, configure a trusted proxy to preserve the original Host and forward the external scheme as shown below.
+
 ### Nginx
 
 Place this location inside the HTTPS server block.
@@ -166,7 +172,7 @@ A **Tunnel Token** runs `cloudflared` for one tunnel. Enter it under **本机连
 
 - Passwords use Argon2id. By default, first boot initializes `admin` / `admin` and displays a post-login warning banner until the password is changed (unauthenticated responses do not disclose default-password status). When `PANEL_REQUIRE_SETUP_TOKEN=true` is enabled, the server writes `setup.token` with mode `0600` and never prints the token to stdout or logs.
 - Sessions use an `HttpOnly`, `SameSite=Lax` cookie with `Secure` over HTTPS. Login is limited to eight attempts per IP per minute.
-- State-changing requests require `X-CF-Panel-Request: 1`. When present, `Origin` must match the request scheme and host.
+- State-changing requests require `X-CF-Panel-Request: 1`. The browser client restricts API requests and session credentials to the page origin. The server uses Go’s `http.CrossOriginProtection` and requires `Sec-Fetch-Site` to be `same-origin` when present. Without that header, the server checks any supplied `Origin` against the scheme, host and port.
 - AES-256-GCM protects stored tokens, configuration snapshots and backups. Redaction includes the current request's API token. Connector logs are filtered before streaming.
 - Probes check every resolved IP and dial those addresses directly. They block link-local unicast, unspecified addresses and metadata endpoints including `100.100.100.200` and `fd00:ec2::254`. HTTP probes do not follow redirects. Private networks remain reachable. Set `PANEL_ALLOW_LOOPBACK_PROBE=false` to exclude loopback.
 - The non-root [Docker image](Dockerfile) copies `cloudflared` 2026.12.0 from an upstream image pinned by SHA-256 digest.

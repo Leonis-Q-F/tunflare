@@ -117,6 +117,12 @@ docker run -d --name tunflare --restart unless-stopped \
 
 在同一宿主机上使用受信任的 HTTPS 反向代理时，建议将 [docker-compose.yml](docker-compose.yml) 中的端口映射收紧为 `"127.0.0.1:8080:8080"`，并在 `services.panel.environment` 中设置 `PANEL_TRUST_PROXY: "true"`，再执行 `docker compose up -d`。代理需保留原始 Host，覆盖转发头，并关闭 SSE 响应缓冲。
 
+### 动态域名与 NAS 代理
+
+面板通过当前页面的地址访问 API。通过绿联云等 HTTPS 入口打开面板时，浏览器会为同源的登录和其他变更请求发送 `Sec-Fetch-Site: same-origin`。代理应原样传递该请求头、`Origin` 和 `X-CF-Panel-Request`，不要手动写入固定的 `same-origin`。外部域名变化后，直接打开新地址并重新登录，无需配置域名或重建容器。可保持 `PANEL_TRUST_PROXY: "false"`。
+
+如果代理移除了 `Sec-Fetch-Site`，面板会按请求协议、主机和端口检查 `Origin`。此时请按下方示例配置受信任的代理，保留原始 Host 并传递外部协议。
+
 ### Nginx
 
 将以下配置放入 HTTPS 站点的 server 块。
@@ -166,7 +172,7 @@ panel.example.com {
 
 - 密码使用 Argon2id 哈希。默认首次启动创建 `admin` / `admin` 并在登录后持续提示修改默认密码（未登录请求不暴露该状态）；启用 `PANEL_REQUIRE_SETUP_TOKEN=true` 时改为以 `0600` 权限写入 `setup.token`，标准输出和日志均不打印令牌。
 - 会话 Cookie 设置 `HttpOnly` 和 `SameSite=Lax`，HTTPS 下启用 `Secure`。每个 IP 每分钟最多尝试登录 8 次。
-- 变更请求必须携带 `X-CF-Panel-Request: 1`。若含 `Origin`，其协议和主机必须与请求一致。
+- 变更请求必须携带 `X-CF-Panel-Request: 1`。前端限制 API 请求和会话凭据仅发往同源地址。后端使用 Go 标准库的 `http.CrossOriginProtection` 校验来源，要求 `Sec-Fetch-Site` 的值为 `same-origin`。缺少该请求头时，按请求协议、主机和端口校验已有的 `Origin`。
 - 令牌、配置快照和备份使用 AES-256-GCM 加密存储。脱敏范围包括当前请求使用的 API Token。连接器日志在推送前脱敏。
 - 探测会检查全部解析结果并直接连接通过检查的 IP，阻止链路本地单播地址、未指定地址及 `100.100.100.200`、`fd00:ec2::254` 等元数据地址。HTTP 探测不跟随重定向。私有网络仍可访问。设置 `PANEL_ALLOW_LOOPBACK_PROBE=false` 可禁止探测回环地址。
 - [Docker 镜像](Dockerfile) 从以 SHA-256 摘要固定的上游镜像复制 `cloudflared` 2026.12.0，以非 root 用户运行。

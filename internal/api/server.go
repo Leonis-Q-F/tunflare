@@ -36,6 +36,7 @@ type (
 	}
 	Server struct {
 		mux                                  *http.ServeMux
+		origins                              http.CrossOriginProtection
 		cfg                                  config.Config
 		db                                   *store.DB
 		red                                  *crypto.Redactor
@@ -57,6 +58,7 @@ type request struct {
 	user, session string
 	key           cf.Key
 	status        int
+	secureCookie  bool
 }
 type handler func(*request) (any, error)
 
@@ -222,7 +224,7 @@ func (s *Server) wrap(h handler) http.HandlerFunc {
 			key:     cf.Key{Account: r.PathValue("account"), Tunnel: r.PathValue("tunnel")},
 		}
 		out, e := s.dispatch(q, h)
-		if r.Method != "GET" && r.Method != "HEAD" {
+		if q.isWrite() {
 			action := strings.Replace(r.Pattern, "/api/v1/", "", 1)
 			resource, id := "panel", ""
 			if q.key.Account != "" {
@@ -275,17 +277,8 @@ func (s *Server) wrap(h handler) http.HandlerFunc {
 }
 
 func (s *Server) dispatch(q *request, h handler) (any, error) {
-	if q.Method != "GET" && q.Method != "HEAD" {
-		scheme := "http"
-		if s.secure(q) {
-			scheme = "https"
-		}
-		origin := q.Header.Get("Origin")
-		if len(q.Header.Values("Origin")) > 1 || len(q.Header.Values("X-CF-Panel-Request")) != 1 ||
-			q.Header.Get("X-CF-Panel-Request") != "1" ||
-			origin != "" && !strings.EqualFold(origin, scheme+"://"+q.Host) {
-			return nil, problem(403, "CSRF_REJECTED", "请求来源无效")
-		}
+	if err := s.validateRequest(q); err != nil {
+		return nil, err
 	}
 	if cookie, e := q.Cookie(cookieName); e == nil {
 		q.session = crypto.Hash([]byte(cookie.Value))
@@ -307,7 +300,7 @@ func (s *Server) dispatch(q *request, h handler) (any, error) {
 			return nil, cf.Invalid("标识无效")
 		}
 	}
-	if q.Method != "GET" && q.Method != "HEAD" {
+	if q.isWrite() {
 		b, e := io.ReadAll(http.MaxBytesReader(q.w, q.Body, 2<<20))
 		if e != nil {
 			return nil, cf.Invalid("请求体过大")

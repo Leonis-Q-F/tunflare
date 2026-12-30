@@ -63,7 +63,8 @@ export async function api<T>(
   const response = await fetch(prefix + target, {
     method,
     signal: options?.signal,
-    credentials: 'include',
+    mode: 'same-origin',
+    credentials: 'same-origin',
     headers: {
       ...(options?.profileId ? { 'X-CF-Profile-ID': options.profileId } : {}),
       'Content-Type': 'application/json',

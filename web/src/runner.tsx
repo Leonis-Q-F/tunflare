@@ -128,7 +128,7 @@ function Logs({ path, onStatus }: { path: string; onStatus: (r: Runner) => void 
         })
     }
     history()
-    const source = new EventSource(prefix + path + '/stream', { withCredentials: true })
+    const source = new EventSource(prefix + path + '/stream')
     source.onopen = () => {
       connect('已连接')
       boot = ''
